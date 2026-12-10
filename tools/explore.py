@@ -79,6 +79,31 @@ def contacts_html(a, admin=None):
     return "<br>".join(out) or "<i>none</i>"
 
 
+# Every account by cleaned street + zip, so an account's "neighbours at the same address" can be shown.
+addr_index = {}
+for a in acc:
+    if a["billing_street"]:
+        addr_index.setdefault((norm_street(a["billing_street"]), a["billing_zip"]), []).append(a)
+
+
+def same_address(a):
+    others = [b for b in addr_index.get((norm_street(a["billing_street"]), a["billing_zip"]), []) if b is not a]
+    return "<br>".join(f"<b>{e(b['name'])}</b> · {e(b['parent_name'] or 'no parent')} · {money(b)}" for b in others) or "<i>none</i>"
+
+
+def paragraphs(path):
+    """Whole paragraphs and notice boxes of a site page, as plain text."""
+    raw = path.read_text(encoding="utf-8")
+    blocks = re.findall(r"(?s)<p[^>]*>(.*?)</p>", raw) + re.findall(r'(?s)<div class="notice">(.*?)</div>', raw)
+    return [re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", b))).strip() for b in blocks]
+
+
+# What the website says about itself (home and about pages): ownership history and its own location count.
+facts = []
+for page_file in ("_page_home.html", "_page_about.html"):
+    if (RAW / "site" / page_file).exists():
+        facts += [p for p in paragraphs(RAW / "site" / page_file) if re.search(r"proudly serve|welcome", p, re.I)]
+
 cards = []
 for s in site:
     cands = {}
@@ -112,7 +137,7 @@ for s in site:
 {'<table><tr><th>CRM account</th><th>Parent</th><th>Address</th><th>Care / phone</th><th>Status / money</th><th>Contacts (green = same name as site administrator)</th><th>Shares</th></tr>' + ''.join(rows) + '</table>' if rows else ''}</section>""")
 
 orphans = [a for a in acc if a["parent_id"] == BELLHAVEN and a["account_id"] not in pointed]
-orph_rows = "".join(f"<tr><td>{e(a['name'])}<div class='id'>{e(a['account_id'])}</div></td><td>{e(a['billing_street'])}, {e(a['billing_city'])} {e(a['billing_zip'])}</td><td>{e(a['status'])}</td><td>{money(a)}</td><td>{contacts_html(a)}</td></tr>" for a in orphans)
+orph_rows = "".join(f"<tr><td>{e(a['name'])}<div class='id'>{e(a['account_id'])}</div></td><td>{e(a['billing_street'])}, {e(a['billing_city'])} {e(a['billing_zip'])}</td><td>{e(a['status'])}</td><td>{money(a)}</td><td>{contacts_html(a)}</td><td>{same_address(a)}</td></tr>" for a in orphans)
 all_rows = "".join(f"<tr data-text='{e((a['name'] + ' ' + (a['parent_name'] or '') + ' ' + (a['billing_city'] or '')).lower())}'><td>{e(a['name'])}<div class='id'>{e(a['account_id'])}</div></td><td>{e(a['parent_name'] or '—')}</td><td>{e(a['billing_street'])}, {e(a['billing_city'])} {e(a['billing_state'])} {e(a['billing_zip'])}</td><td>{e(a['care_type'])}</td><td>{e(a['status'])}</td><td>{money(a)}</td><td>{len(contacts_of.get(a['account_id'], []))}</td></tr>" for a in sorted(acc, key=lambda a: (a['parent_name'] or 'zzz', a['name'])))
 
 page = f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Bellhaven data explorer</title><style>
@@ -125,10 +150,11 @@ table{{border-collapse:collapse;width:100%;background:#fff}} th,td{{border-top:1
 @media (max-width:760px){{body{{margin:12px}} table{{display:block;overflow-x:auto;white-space:normal}} th,td{{min-width:120px}} input{{width:100%;box-sizing:border-box}} nav button{{margin:0 4px 6px 0}}}}
 .tab{{display:none}} .tab.on{{display:block}} code{{font-size:12px;color:#5b6475}}</style></head><body>
 <h1>Bellhaven data explorer</h1><p class="sub">Raw snapshot {e(RAW.name)} · {len(site)} website locations · {len(acc)} CRM accounts · {len(con)} contacts. <b>Evidence only.</b> Nothing here decides or writes anything.</p>
+<section class="card"><b>What the website says about itself</b> (home and about pages)<ul>{''.join(f'<li>{e(f)}</li>' for f in facts)}</ul></section>
 <nav><button class="on" data-t="t1">Website → CRM ({len(site)})</button><button data-t="t2">Bellhaven accounts with no strong link ({len(orphans)})</button><button data-t="t3">All accounts ({len(acc)})</button></nav>
 <input id="q" placeholder="Filter by name, city or parent…">
 <div id="t1" class="tab on">{''.join(cards)}</div>
-<div id="t2" class="tab"><p>CRM accounts under the Bellhaven parent that no website location reaches with two or more shared signals.</p><table><tr><th>Account</th><th>Address</th><th>Status</th><th>Money</th><th>Contacts</th></tr>{orph_rows}</table></div>
+<div id="t2" class="tab"><p>CRM accounts under the Bellhaven parent that no website location reaches with two or more shared signals.</p><table><tr><th>Account</th><th>Address</th><th>Status</th><th>Money</th><th>Contacts</th><th>Other CRM accounts at the same address</th></tr>{orph_rows}</table></div>
 <div id="t3" class="tab"><table><tr><th>Account</th><th>Parent</th><th>Address</th><th>Care</th><th>Status</th><th>Money</th><th>Contacts</th></tr>{all_rows}</table></div>
 <script>
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{{document.querySelectorAll('nav button,.tab').forEach(x=>x.classList.remove('on'));b.classList.add('on');document.getElementById(b.dataset.t).classList.add('on')}});
