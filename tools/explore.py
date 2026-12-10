@@ -115,13 +115,14 @@ orphans = [a for a in acc if a["parent_id"] == BELLHAVEN and a["account_id"] not
 orph_rows = "".join(f"<tr><td>{e(a['name'])}<div class='id'>{e(a['account_id'])}</div></td><td>{e(a['billing_street'])}, {e(a['billing_city'])} {e(a['billing_zip'])}</td><td>{e(a['status'])}</td><td>{money(a)}</td><td>{contacts_html(a)}</td></tr>" for a in orphans)
 all_rows = "".join(f"<tr data-text='{e((a['name'] + ' ' + (a['parent_name'] or '') + ' ' + (a['billing_city'] or '')).lower())}'><td>{e(a['name'])}<div class='id'>{e(a['account_id'])}</div></td><td>{e(a['parent_name'] or '—')}</td><td>{e(a['billing_street'])}, {e(a['billing_city'])} {e(a['billing_state'])} {e(a['billing_zip'])}</td><td>{e(a['care_type'])}</td><td>{e(a['status'])}</td><td>{money(a)}</td><td>{len(contacts_of.get(a['account_id'], []))}</td></tr>" for a in sorted(acc, key=lambda a: (a['parent_name'] or 'zzz', a['name'])))
 
-page = f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Bellhaven data explorer</title><style>
+page = f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Bellhaven data explorer</title><style>
 body{{font:14px/1.45 system-ui,Segoe UI,sans-serif;margin:24px;color:#1d2433;background:#f7f8fa}} h1{{margin:0 0 4px}} .sub{{color:#5b6475;margin:0 0 16px}}
 nav button{{font:inherit;padding:6px 12px;margin-right:6px;border:1px solid #c9ced8;background:#fff;border-radius:6px;cursor:pointer}} nav button.on{{background:#1d2433;color:#fff}}
 input{{font:inherit;padding:6px 10px;width:320px;margin:12px 0;border:1px solid #c9ced8;border-radius:6px}}
 .card{{background:#fff;border:1px solid #e2e5eb;border-radius:8px;padding:12px 16px;margin:12px 0}} .card h3{{margin:0 0 4px}} .site{{margin:0 0 8px;color:#38404f}}
 table{{border-collapse:collapse;width:100%;background:#fff}} th,td{{border-top:1px solid #eceef2;padding:6px 8px;text-align:left;vertical-align:top}} th{{background:#f1f3f6;font-weight:600}}
 .id{{color:#8a92a3;font-size:12px}} .ok{{color:#0a7a45;font-weight:600}} .warn{{color:#b45309;font-weight:600}} .chow{{color:#fff;background:#b42318;padding:0 4px;border-radius:3px}}
+@media (max-width:760px){{body{{margin:12px}} table{{display:block;overflow-x:auto;white-space:normal}} th,td{{min-width:120px}} input{{width:100%;box-sizing:border-box}} nav button{{margin:0 4px 6px 0}}}}
 .tab{{display:none}} .tab.on{{display:block}} code{{font-size:12px;color:#5b6475}}</style></head><body>
 <h1>Bellhaven data explorer</h1><p class="sub">Raw snapshot {e(RAW.name)} · {len(site)} website locations · {len(acc)} CRM accounts · {len(con)} contacts. <b>Evidence only.</b> Nothing here decides or writes anything.</p>
 <nav><button class="on" data-t="t1">Website → CRM ({len(site)})</button><button data-t="t2">Bellhaven accounts with no strong link ({len(orphans)})</button><button data-t="t3">All accounts ({len(acc)})</button></nav>
@@ -134,4 +135,6 @@ document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{{document.quer
 document.getElementById('q').oninput=ev=>{{const q=ev.target.value.toLowerCase();document.querySelectorAll('[data-text]').forEach(el=>el.style.display=el.dataset.text.includes(q)?'':'none')}};
 </script></body></html>"""
 (ROOT / "explore.html").write_text(page, encoding="utf-8")
+# Body-only copy for publishing as a private artifact (the artifact adds its own document skeleton).
+(ROOT / "explore_artifact.html").write_text(re.sub(r"(?s)^.*?<head>|</head><body>|</body></html>$", "", page), encoding="utf-8")
 print(f"explore.html: {len(site)} locations, {sum(1 for c in cards if 'no CRM account shares' in c)} with no candidate, {len(orphans)} Bellhaven accounts with no strong link")
