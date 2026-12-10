@@ -4,3 +4,8 @@ __pycache__/
 *.pyc
 CLAUDE.local.md
 state/
+
+# Raw CRM exports and the pages generated from them stay on this machine, never in the repo
+data/raw/
+explore.html
+explore_artifact.html
