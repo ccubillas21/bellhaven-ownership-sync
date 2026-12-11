@@ -79,10 +79,15 @@ def create_app(store, crm, cfg, mode, refresh, baseline, site_dir=None):
             """Least certain first: a group with a choice to make, then the lowest score. Cards without a score go last."""
             scores = [p["evidence"]["score"]["total"] for p in group[1] if p["evidence"].get("score")]
             return (not any(p["alt_group"] for p in group[1]), min(scores) if scores else 101, group[0])
+        def billing(group):
+            """A card that touches an account with revenue history and money owed: the billing rule decides it."""
+            return any((p["evidence"].get("billing") or {}).get("protected") for p in group[1])
         calls = sorted((g for g in groups.items() if any(not p["rule_met"] for p in g[1])), key=doubt)
-        met = sorted((g for g in groups.items() if all(p["rule_met"] for p in g[1])), key=doubt)
+        settled = [g for g in groups.items() if all(p["rule_met"] for p in g[1])]
+        money = sorted((g for g in settled if billing(g)), key=doubt)
+        met = sorted((g for g in settled if not billing(g)), key=doubt)
         audit = store.list_audit()
-        return render_template("queue.html", sections=[("Needs your call", calls), ("Rule met", met)],
+        return render_template("queue.html", sections=[("Needs your call", calls), ("Billing rule applies: revenue and money owed", money), ("Rule met", met)],
                                run=store.latest_run(), counts=store.counts(),
                                bad_write=bool(audit) and not audit[-1]["ok"])
 

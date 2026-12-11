@@ -26,5 +26,5 @@
     {% for p in cards %}{{ card(p) }}{% endfor %}
   {% endfor %}
 {% endfor %}
-{% if not sections[0][1] and not sections[1][1] %}<p class="muted">Nothing is waiting for review.</p>{% endif %}
+{% if not (sections|map(attribute=1)|select|list) %}<p class="muted">Nothing is waiting for review.</p>{% endif %}
 {% endblock %}

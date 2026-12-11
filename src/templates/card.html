@@ -7,6 +7,7 @@
     <span class="chip {{ 'met' if p.rule_met else 'call' }}">{{ "Rule met" if p.rule_met else "Your call" }}</span>
     {% if e.score %}<span class="chip">{{ e.score.total }} / 100</span>{% endif %}
     {% if p.alt_group %}<span class="chip">One of two choices</span>{% endif %}
+    {% if e.billing and e.billing.protected %}<span class="chip money">Revenue {{ e.billing.lifetime_revenue|money }} · owed {{ e.billing.outstanding_ar|money }}</span>{% endif %}
   </div>
   {% if p.alt_group and e.suggestion %}<p>{{ e.suggestion }}</p>{% endif %}
 

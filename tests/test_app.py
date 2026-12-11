@@ -146,3 +146,14 @@ def test_queue_shows_the_least_certain_cards_first(env):
     page = client.get("/").get_data(as_text=True)
     order = [page.index(t) for t in ("Card with two choices", "Card scoring 45", "Card scoring 85", "Rule met card")]
     assert order == sorted(order)
+
+
+def test_cards_under_the_billing_rule_get_a_marker_and_their_own_section(env):
+    client, store, fake = env
+    accts = fake.list_accounts()
+    owed = proposal("owed", accts[0], "Card with billing history")
+    owed["evidence"]["billing"] = {"lifetime_revenue": 51250, "outstanding_ar": 3800, "protected": True, "text": "Billing rule."}
+    store.sync_proposals(store.start_run("billing"), [owed, proposal("plain", accts[1], "Plain rule met card")])
+    page = client.get("/").get_data(as_text=True)
+    assert "Revenue $51,250 · owed $3,800" in page
+    assert page.index("Billing rule applies") < page.index("Card with billing history") < page.index("Plain rule met card")
