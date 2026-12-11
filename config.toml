@@ -1,0 +1,61 @@
+# Bellhaven ownership sync: every rule, weight and mapping lives in this one file.
+# Change a line, run the pipeline again, and the proposals change. Nothing here is secret.
+
+[crm]
+# The parent account every Bellhaven facility should sit under.
+bellhaven_parent_id = "0015QAPLGS3FVYEEEM"
+
+[score]
+# Points for an exact match on each signal. A tally out of 100, not a probability.
+street = 40
+zip = 15
+name = 20
+administrator = 15
+phone = 10
+# Taken off when several CRM accounts sit at the location's address.
+shared_address_penalty = 10
+# A different state always forces the score to 0. That one is not configurable on purpose.
+
+[match]
+# A match needs the exact full address (street + zip) plus at least one of these, matched exactly.
+second_signals = ["name", "administrator", "phone"]
+
+[sync]
+# Website fields proposed as fixes when the CRM differs.
+# Allowed: name, street, zip, care_type, phone. Phone is left out on purpose: it is evidence only.
+fields = ["name", "street", "zip", "care_type"]
+
+[care_types]
+# Website wording = CRM wording. An offering missing from this list stops the run.
+"Assisted Living" = "Assisted Living"
+"Independent Living" = "Independent Living"
+"Memory Support" = "Memory Care"
+"Short-Term Rehabilitation & Nursing" = "Skilled Nursing"
+
+[street_abbreviations]
+# Only used to compare addresses ("Road" and "Rd" are the same street). Never written to the CRM.
+street = "st"
+road = "rd"
+avenue = "ave"
+drive = "dr"
+lane = "ln"
+boulevard = "blvd"
+pike = "pk"
+court = "ct"
+north = "n"
+south = "s"
+east = "e"
+west = "w"
+northwest = "nw"
+northeast = "ne"
+southwest = "sw"
+southeast = "se"
+
+[survivor_overrides]
+# When several accounts at one address tie on score, a person picks the one to keep.
+# website page slug = CRM account id to keep. Only used to break a tie.
+"bellhaven-of-kettering" = "001WR41PYNWXCAE2X4"   # Kettering Care Centre (Harborview), decided 12/10
+
+[guards]
+# More locations than this vanishing between two runs looks like a broken scrape, not a sale: stop, propose nothing.
+max_vanished_locations = 3

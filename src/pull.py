@@ -1,66 +1,67 @@
-"""Snapshot the raw inputs: every Bellhaven community page from the website, and every CRM account and contact.
+"""Snapshot the raw inputs: every Bellhaven community page, and every CRM account and contact.
 
-Read-only: GET requests only. Writes to data/raw/<run date>/ so each pull is kept and can be compared.
+Read-only: GET requests only. Each pull is kept in data/raw/<UTC time>/ (never committed) so runs can be compared.
 Run:  .venv/bin/python src/pull.py
 """
-import json, os, re, time
+import json
+import re
+import time
 from datetime import datetime, timezone
-from pathlib import Path
 
 import requests
-from dotenv import load_dotenv
 
-ROOT = Path(__file__).resolve().parent.parent
-load_dotenv(ROOT / ".env")
-BASE = os.environ["BASE"].rstrip("/")
-API = {"Authorization": f"Bearer {os.environ['CRM_TOKEN']}"}
-OUT = ROOT / "data" / "raw" / datetime.now(timezone.utc).strftime("%Y-%m-%dT%H%MZ")
-s = requests.Session()
+from config import ROOT
+
+RAW = ROOT / "data" / "raw"
+LINK = r'href="(/communities/[^"?#]+)"'
 
 
-def get(url, **kw):
-    r = s.get(url, timeout=30, **kw)
-    r.raise_for_status()
-    time.sleep(0.2)  # be polite
-    return r
+def pull_site(base, out):
+    """Save every community page. The directory is paginated and does not list every location,
+    so links are also taken from the home and about pages."""
+    out.mkdir(parents=True, exist_ok=True)
+    session = requests.Session()
 
+    def get(path, **params):
+        r = session.get(base.rstrip("/") + path, params=params, timeout=30)
+        r.raise_for_status()
+        time.sleep(0.2)  # be polite
+        return r.text
 
-def pull_site():
-    """Walk /communities?page=N until a page adds no new links, then save every community page."""
-    (OUT / "site").mkdir(parents=True, exist_ok=True)
-    links, page = [], 1
-    while True:
-        html = get(f"{BASE}/communities", params={"page": page}).text
-        (OUT / "site" / f"_list_page_{page}.html").write_text(html, encoding="utf-8")
-        found = [l for l in dict.fromkeys(re.findall(r'href="(/communities/[^"?#]+)"', html)) if l not in links]
+    links = []
+    for page in range(1, 51):  # an out-of-range page repeats the last one, so stop when a page adds nothing new
+        html = get("/communities", page=page)
+        (out / f"_list_page_{page}.html").write_text(html, encoding="utf-8")
+        found = [l for l in dict.fromkeys(re.findall(LINK, html)) if l not in links]
         if not found:
             break
         links += found
-        page += 1
-    # The list pages are not the only place locations appear: also take community links from the other site pages.
-    for extra in ("/", "/about"):
-        html = get(BASE + extra).text
-        (OUT / "site" / f"_page_{extra.strip('/') or 'home'}.html").write_text(html, encoding="utf-8")
-        links += [l for l in dict.fromkeys(re.findall(r'href="(/communities/[^"?#]+)"', html)) if l not in links]
+    for path, name in (("/", "home"), ("/about", "about")):
+        html = get(path)
+        (out / f"_page_{name}.html").write_text(html, encoding="utf-8")
+        links += [l for l in dict.fromkeys(re.findall(LINK, html)) if l not in links]
     for link in links:
-        slug = link.rsplit("/", 1)[-1]
-        (OUT / "site" / f"{slug}.html").write_text(get(BASE + link).text, encoding="utf-8")
+        (out / f"{link.rsplit('/', 1)[-1]}.html").write_text(get(link), encoding="utf-8")
     return links
 
 
-def pull_api(path):
-    rows, page = [], 1
-    while True:
-        d = get(f"{BASE}/api/v1/{path}", headers=API, params={"page": page, "page_size": 100}).json()
-        rows += d["data"]
-        if len(rows) >= d["total"] or not d["data"]:
-            break
-        page += 1
-    (OUT / f"crm_{path}.json").write_text(json.dumps(rows, indent=1), encoding="utf-8")
-    return rows
+def snapshot(crm, base):
+    """Pull the website and the CRM into a new folder under data/raw/ and return the folder."""
+    out = RAW / datetime.now(timezone.utc).strftime("%Y-%m-%dT%H%M%SZ")
+    pull_site(base, out / "site")
+    (out / "crm_accounts.json").write_text(json.dumps(crm.list_accounts(), indent=1), encoding="utf-8")
+    (out / "crm_contacts.json").write_text(json.dumps(crm.list_contacts(), indent=1), encoding="utf-8")
+    return out
+
+
+def snapshots():
+    """Saved snapshot folders, oldest first."""
+    return sorted(p for p in RAW.glob("*/") if (p / "crm_accounts.json").exists())
 
 
 if __name__ == "__main__":
-    links = pull_site()
-    accounts, contacts = pull_api("accounts"), pull_api("contacts")
-    print(f"{OUT.relative_to(ROOT)}: {len(links)} community pages, {len(accounts)} accounts, {len(contacts)} contacts")
+    from crm import HttpCRM
+    client = HttpCRM.from_env()
+    folder = snapshot(client, client.base)
+    print(f"{folder.relative_to(ROOT)}: {len(list((folder / 'site').glob('[!_]*.html')))} community pages, "
+          f"{len(json.loads((folder / 'crm_accounts.json').read_text()))} accounts")
