@@ -51,7 +51,7 @@ def final_check(locations, stated_count, accounts, baseline, cfg, pending=None):
                 + (f" Wrong: {', '.join(bad)}." if bad else "")))
 
     shared = [k for k, n in Counter((clean_street(a["billing_street"], abbreviations), zip5(a["billing_zip"])) for a in live if a["billing_street"]).items() if n > 1]
-    out.append((not shared, "No two live Bellhaven accounts share an address." + (f" Shared: {shared}." if shared else "")))
+    out.append((not shared, "No two live Bellhaven accounts share an address." + (f" Shared: {'; '.join(f'{street}, {zip_code}' for street, zip_code in shared)}." if shared else "")))
     if pending is not None:
         out.append((pending == 0, f"The review queue is empty ({pending} proposals still waiting)."))
     return out
