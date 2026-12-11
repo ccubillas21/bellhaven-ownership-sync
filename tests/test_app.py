@@ -1,0 +1,122 @@
+"""The review app, offline: an in-memory store, a FakeCRM and the made-up fixture pages."""
+from pathlib import Path
+
+import pytest
+
+import config
+import crm as crm_mod
+from app import create_app
+from store import Store
+
+SITE = Path(__file__).parent / "fixtures" / "site"
+CFG = config.load()
+PARENT = CFG["crm"]["bellhaven_parent_id"]
+
+
+def account(aid, name, **kw):
+    a = {"account_id": aid, "name": name, "parent_id": PARENT, "parent_name": "", "billing_street": "1 Test Way",
+         "billing_city": "Testville", "billing_state": "OH", "billing_zip": "45000", "care_type": "Assisted Living",
+         "status": "Active", "phone": "", "lifetime_revenue": 0, "outstanding_ar": 0, "chow_current_account": "",
+         "duplicate_of_account": "", "note": ""}
+    a.update(kw)
+    return a
+
+
+def proposal(fp, acct, title, **kw):
+    p = {"fingerprint": fp, "grp": "loc:" + fp, "sort": 1, "klass": "rename", "action": "update", "title": title,
+         "account_id": acct["account_id"], "fields": {"name": "New Name " + fp}, "before": acct, "rule_met": True,
+         "alt_group": None, "allow_needs_review": False,
+         "evidence": {"location": {"name": "Testville Care", "city": "Testville", "state": "OH", "slug": fp},
+                      "score": {"total": 85, "rows": [{"signal": "Street", "site": "1 Test Way", "crm": "1 Test Way",
+                                                       "match": True, "points": 40, "max": 40},
+                                                      {"signal": "Phone", "site": "555", "crm": "", "match": False,
+                                                       "points": 0, "max": 10}]},
+                      "rule": {"met": True, "text": "Rule text."}, "billing": None, "account": dict(acct, contacts=[]),
+                      "others": [], "nearest": [], "reasons": ["Same street."], "suggestion": "",
+                      "changes": [{"field": "name", "label": "Name", "from": acct["name"], "to": "New Name " + fp}],
+                      "writes": [{"method": "PATCH", "path": "/api/v1/accounts/" + acct["account_id"],
+                                  "body": {"name": "New Name " + fp}}]}}
+    p.update(kw)
+    return p
+
+
+@pytest.fixture
+def env():
+    accts = [account("ACC1", "Testville Care"), account("ACC2", "Sampleton Care"), account("ACC3", "Orphan Care")]
+    fake = crm_mod.FakeCRM(accts)
+    store = Store(":memory:")
+    rid = store.start_run("test")
+    store.sync_proposals(rid, [proposal("a", accts[0], "Rename Testville"),
+                               proposal("b", accts[1], "Rename Sampleton"),
+                               proposal("c", accts[2], "Call on Orphan", rule_met=False, allow_needs_review=True)])
+    store.finish_run(rid, "ok", "3 locations read.", 3, 3, ["a", "b", "c"],
+                     [{"slug": "a", "name": "Testville Care", "city": "Testville", "state": "OH", "klass": "rename",
+                       "needs_call": False, "score": 85, "account_id": "ACC1", "account_name": "Testville Care", "detail": ""}])
+    app = create_app(store, fake, CFG, "rehearsal", lambda: SITE, fake.list_accounts(), SITE)
+    yield app.test_client(), store, fake
+    store.close()
+
+
+def pid(store, title):
+    return next(p["id"] for p in store.list_proposals() if p["title"] == title)
+
+
+def test_queue_shows_titles_and_banner(env):
+    client, _, _ = env
+    html = client.get("/").get_data(as_text=True)
+    assert "Rename Testville" in html and "Rename Sampleton" in html and "Call on Orphan" in html
+    assert "Rehearsal: a copy of the CRM in memory. Nothing here reaches the real CRM." in html
+    assert html.index("Needs your call") < html.index("Rule met")
+    assert "Set Needs Review instead" in html and html.count("Set Needs Review instead") == 1
+
+
+def test_approve_writes_and_moves_to_decided(env):
+    client, store, fake = env
+    r = client.post(f"/proposals/{pid(store, 'Rename Testville')}/approve", data={"note": "ok"})
+    assert r.status_code == 302 and "#g-loc-a" in r.headers["Location"]
+    assert fake.accounts["ACC1"]["name"] == "New Name a"
+    assert "Rename Testville" not in client.get("/").get_data(as_text=True)
+    decided = client.get("/decided").get_data(as_text=True)
+    assert "Rename Testville" in decided and "approved" in decided
+    assert "verified" in decided
+
+
+def test_reject_writes_nothing(env):
+    client, store, fake = env
+    client.post(f"/proposals/{pid(store, 'Rename Sampleton')}/reject")
+    assert fake.writes == []
+    assert store.get_proposal(pid(store, "Rename Sampleton"))["status"] == "rejected"
+
+
+def test_needs_review_only_when_allowed(env):
+    client, store, fake = env
+    client.post(f"/proposals/{pid(store, 'Rename Testville')}/needs-review")
+    assert fake.writes == [] and store.get_proposal(pid(store, "Rename Testville"))["status"] == "pending"
+    client.post(f"/proposals/{pid(store, 'Call on Orphan')}/needs-review")
+    assert fake.accounts["ACC3"]["status"] == "Needs Review"
+    assert store.get_proposal(pid(store, "Call on Orphan"))["status"] == "needs_review"
+
+
+def test_stale_proposal_writes_nothing(env):
+    client, store, fake = env
+    fake.accounts["ACC1"]["name"] = "Changed Elsewhere"
+    client.post(f"/proposals/{pid(store, 'Rename Testville')}/approve")
+    assert fake.writes == []
+    p = store.get_proposal(pid(store, "Rename Testville"))
+    assert p["status"] == "stale"
+    html = client.get("/").get_data(as_text=True)
+    assert "Stale" in html and "/approve" not in html.split("Rename Testville")[1].split("Rename Sampleton")[0]
+
+
+def test_bad_audit_row_shows_banner(env):
+    client, store, _ = env
+    store.add_audit(1, "ACC1", "PATCH", "/x", {}, {}, {}, {}, False, "Read-back mismatch.")
+    assert "The last write did not verify" in client.get("/").get_data(as_text=True)
+
+
+def test_other_pages_and_run(env):
+    client, _, _ = env
+    for path in ("/decided", "/locations", "/audit", "/check"):
+        assert client.get(path).status_code == 200, path
+    assert "Testville Care" in client.get("/locations").get_data(as_text=True)
+    assert client.post("/run").status_code == 302

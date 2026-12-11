@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}Audit log{% endblock %}
+{% block body %}
+<h1>Audit log</h1>
+{% if not rows %}<p class="muted">No write has been attempted.</p>{% endif %}
+{% for a in rows %}
+<div class="card">
+  <div><span class="num">{{ a.at|when }}</span> · <span class="mark">{{ a.method }}</span> {{ a.path }} ·
+    <span class="chip {{ 'met' if a.ok else 'call' }}">{{ "ok" if a.ok else "not ok" }}</span></div>
+  <div>{{ a.message }}</div>
+  <details><summary>Body, before and after</summary>
+    <h3>Body</h3><pre>{{ a.body|pretty }}</pre>
+    <h3>Before</h3><pre>{{ a.before|pretty }}</pre>
+    <h3>After</h3><pre>{{ a.after|pretty }}</pre>
+  </details>
+</div>
+{% endfor %}
+{% endblock %}

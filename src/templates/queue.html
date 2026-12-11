@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% from "card.html" import card %}
+{% block body %}
+<div class="head">
+  <div>
+    <h1>Review queue</h1>
+    {% if run %}
+      <div class="muted">Last run {{ run.finished_at|when }}: {{ run.message }}</div>
+    {% else %}
+      <div class="muted">The pipeline has not run yet.</div>
+    {% endif %}
+    <div class="muted">{% for s, n in counts|dictsort %}{{ n }} {{ s|replace("_", " ") }}{{ " · " if not loop.last }}{% else %}No proposals yet.{% endfor %}</div>
+  </div>
+  <form method="post" action="/run"><button class="primary" type="submit">Run the pipeline again</button></form>
+</div>
+{% if bad_write %}<div class="msg bad strong">The last write did not verify. Stop and look at the audit log before approving anything else.</div>{% endif %}
+{% if run and run.status == "stopped" %}<div class="msg bad strong">The last run stopped. {{ run.message }}</div>{% endif %}
+{% for title, groups in sections if groups %}
+  <h2>{{ title }}</h2>
+  {% for grp, cards in groups %}
+    {% set loc = cards[0].evidence.location %}
+    {% set acct = cards[0].evidence.account %}
+    <div id="{{ grp|anchor }}" class="group-title">
+      {% if loc %}{{ loc.name }}, {{ loc.city }}, {{ loc.state }}{% elif acct %}{{ acct.name }}{% else %}{{ grp }}{% endif %}
+    </div>
+    {% for p in cards %}{{ card(p) }}{% endfor %}
+  {% endfor %}
+{% endfor %}
+{% if not sections[0][1] and not sections[1][1] %}<p class="muted">Nothing is waiting for review.</p>{% endif %}
+{% endblock %}

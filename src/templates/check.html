@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}Final check{% endblock %}
+{% block body %}
+<h1>Final check</h1>
+<table>
+  {% for passed, text in results %}
+  <tr><td class="num mark">{{ "PASS" if passed else "NOT YET" }}</td><td>{{ text }}</td></tr>
+  {% endfor %}
+</table>
+{% endblock %}

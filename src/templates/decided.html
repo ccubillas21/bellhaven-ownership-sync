@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Decided{% endblock %}
+{% block body %}
+<h1>Decided</h1>
+{% if not rows %}<p class="muted">Nothing has been decided yet.</p>{% else %}
+<table>
+  <tr><th>Proposal</th><th>Class</th><th>Decision</th><th>When</th><th>Note</th></tr>
+  {% for p in rows %}
+  <tr><td>{{ p.title }}</td><td>{{ p.klass }}</td><td>{{ p.status|replace("_", " ") }}</td><td class="num">{{ p.decided_at|when }}</td>
+    <td class="pre">{{ p.decided_note or "—" }}{% if p.status == "approved" %}{% for m in messages[p.id] %}
+{{ m }}{% endfor %}{% endif %}</td></tr>
+  {% endfor %}
+</table>
+{% endif %}
+{% endblock %}

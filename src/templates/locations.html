@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}Locations{% endblock %}
+{% block body %}
+<h1>Locations</h1>
+{% if not run %}<p class="muted">No good run yet.</p>{% else %}
+<p class="muted">From the last good run ({{ run.finished_at|when }}), {{ rows|length }} locations.</p>
+<p>{% for k, n in classes %}<span class="chip">{{ k }} {{ n }}</span>{% endfor %}</p>
+<table>
+  <tr><th>Location</th><th>City, state</th><th>Class</th><th>Score</th><th>CRM account</th><th></th><th>Proposals</th></tr>
+  {% for r in rows %}
+  <tr><td>{{ r.name }}</td><td>{{ r.city }}, {{ r.state }}</td><td>{{ r.klass }}</td>
+    <td>{{ r.score if r.score is not none else "—" }}</td><td>{{ r.account_name or r.account or "—" }}</td>
+    <td>{% if r.needs_call %}<span class="chip call">your call</span>{% endif %}</td>
+    <td>{{ by_slug.get(r.slug, [])|map("replace", "_", " ")|join(", ") or "—" }}</td></tr>
+  {% endfor %}
+</table>
+{% endif %}
+{% endblock %}
