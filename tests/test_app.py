@@ -129,3 +129,20 @@ def test_a_page_on_another_website_cannot_post_a_decision(env):
     assert client.post(target, base_url="http://evil.example").status_code == 403  # a foreign name pointed at this machine
     assert fake.writes == [] and store.get_proposal(pid(store, "Rename Testville"))["status"] == "pending"
     assert client.post(target, headers={"Origin": "http://localhost"}).status_code == 302 and len(fake.writes) == 1
+
+
+def test_queue_shows_the_least_certain_cards_first(env):
+    client, store, fake = env
+    accts = fake.list_accounts()
+    def scored(fp, acct, title, total, **kw):
+        p = proposal(fp, acct, title, **kw)
+        p["evidence"]["score"]["total"] = total
+        return p
+    store.sync_proposals(store.start_run("order"), [
+        scored("high", accts[0], "Card scoring 85", 85, rule_met=False),
+        scored("low", accts[1], "Card scoring 45", 45, rule_met=False),
+        scored("pick", accts[2], "Card with two choices", 60, rule_met=False, alt_group="choice"),
+        scored("sure", accts[0], "Rule met card", 100)])
+    page = client.get("/").get_data(as_text=True)
+    order = [page.index(t) for t in ("Card with two choices", "Card scoring 45", "Card scoring 85", "Rule met card")]
+    assert order == sorted(order)

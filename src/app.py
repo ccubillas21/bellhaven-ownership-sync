@@ -75,8 +75,12 @@ def create_app(store, crm, cfg, mode, refresh, baseline, site_dir=None):
         groups = {}
         for p in cards:
             groups.setdefault(p["grp"], []).append(p)
-        calls = [g for g in groups.items() if any(not p["rule_met"] for p in g[1])]
-        met = [g for g in groups.items() if all(p["rule_met"] for p in g[1])]
+        def doubt(group):
+            """Least certain first: a group with a choice to make, then the lowest score. Cards without a score go last."""
+            scores = [p["evidence"]["score"]["total"] for p in group[1] if p["evidence"].get("score")]
+            return (not any(p["alt_group"] for p in group[1]), min(scores) if scores else 101, group[0])
+        calls = sorted((g for g in groups.items() if any(not p["rule_met"] for p in g[1])), key=doubt)
+        met = sorted((g for g in groups.items() if all(p["rule_met"] for p in g[1])), key=doubt)
         audit = store.list_audit()
         return render_template("queue.html", sections=[("Needs your call", calls), ("Rule met", met)],
                                run=store.latest_run(), counts=store.counts(),
