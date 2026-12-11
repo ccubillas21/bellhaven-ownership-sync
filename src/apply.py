@@ -63,23 +63,27 @@ def _update(store, crm, pid, account_id, fields, before):
     return after
 
 
-def _create(store, crm, p, body):
-    """POST a new account once, remember its id straight away, then read it back and compare."""
-    if p.get("created_account_id"):  # an earlier attempt already created it: never create twice
-        return p["created_account_id"]
-    path = "/api/v1/accounts"
-    try:
-        response = crm.create_account(body)
-    except Exception as e:
-        store.add_audit(p["id"], None, "POST", path, body, None, str(e), None, False, "The create failed.")
-        raise WriteProblem(f"The create failed: {e}")
-    new_id = response.get("account_id") if isinstance(response, dict) else None
-    if not new_id:
-        store.add_audit(p["id"], None, "POST", path, body, None, response, None, False, "The create returned no account id.")
-        raise WriteProblem("The create returned no account id. An account may exist now: look in the CRM before doing anything else.")
-    store.set_created_account(p["id"], new_id)
+def _create(store, crm, p, body, known_ids):
+    """POST a new account once, remember its id straight away, then read it back and compare.
+    A retry never posts again: it re-checks the account the first attempt made."""
+    path, new_id, response = "/api/v1/accounts", p.get("created_account_id"), "retry: no new request"
+    retry = bool(new_id)
+    if not retry:
+        try:
+            response = crm.create_account(body)
+        except Exception as e:
+            store.add_audit(p["id"], None, "POST", path, body, None, str(e), None, False, "The create failed.")
+            raise WriteProblem(f"The create failed: {e}")
+        new_id = response.get("account_id") if isinstance(response, dict) else None
+        if not new_id:  # the API's create response is undocumented: find the one account that was not there before
+            fresh = [a["account_id"] for a in crm.list_accounts() if a["account_id"] not in known_ids and a["name"] == body["name"]]
+            new_id = fresh[0] if len(fresh) == 1 else None
+        if not new_id:
+            store.add_audit(p["id"], None, "POST", path, body, None, response, None, False, "The create returned no account id.")
+            raise WriteProblem("The create returned no account id. An account may exist now: look in the CRM before doing anything else.")
+        store.set_created_account(p["id"], new_id)
     after = crm.get_account(new_id)
-    not_applied = sorted(k for k, v in body.items() if after.get(k) != v)
+    not_applied = sorted(k for k, v in body.items() if after.get(k) != v and not (retry and k == "note"))
     extra = [k for k in ("lifetime_revenue", "outstanding_ar", "chow_current_account", "duplicate_of_account") if after.get(k)]
     ok = not not_applied and not extra
     message = "Created and verified." if ok else f"Read-back mismatch on the new account. Not applied: {not_applied or 'none'}. Unexpected values: {extra or 'none'}."
@@ -96,15 +100,16 @@ def approve(store, crm, cfg, pid, note=""):
     refusals = rules.check_guards(p, accounts, cfg)
     if refusals:
         return _refuse(store, pid, refusals)
+    known_ids = {a["account_id"] for a in accounts}
     try:
         if p["action"] == "update":
             _update(store, crm, pid, p["account_id"], p["fields"], p["before"])
             message = "Written to the CRM and verified by reading it back."
         elif p["action"] == "create":
-            new_id = _create(store, crm, p, p["fields"])
+            new_id = _create(store, crm, p, p["fields"], known_ids)
             message = f"New account {new_id} created and verified by reading it back."
         else:  # chow_create_link: the new account first, then the link on the old one, and nothing else on the old one
-            new_id = _create(store, crm, p, p["fields"]["create"])
+            new_id = _create(store, crm, p, p["fields"]["create"], known_ids)
             _update(store, crm, pid, p["account_id"], {"chow_current_account": new_id}, p["before"])
             message = f"New account {new_id} created; the old account now links to it. Both verified by reading them back."
     except WriteProblem as e:

@@ -60,6 +60,11 @@ class Context:
         return (existing + "\n" if existing else "") + f"[{self.today} ownership sync] {text}"
 
 
+def parent_of(a):
+    """'Cedar Trail Communities' rather than 'Cedar Trail Communities (Parent Account)'; 'no parent' when empty."""
+    return (a.get("parent_name") or "").replace(" (Parent Account)", "") or "no parent"
+
+
 def score(loc, a, ctx):
     """Points out of 100 for 'this account is this website location', with the breakdown."""
     weights = ctx.cfg["score"]
@@ -158,13 +163,16 @@ def _location(loc, ctx):
     sc = scores[keep["account_id"]]
     met = sc["rule_met"] and not tie_note
     why = [rule_text(sc, loc, keep)] + ([tie_note] if tie_note else [])
+    if not cluster:
+        why.append("No account sits at the website's address, but this one has the same name in the same city. "
+                   "So it is treated as the same facility with a wrong address, and no new account is proposed.")
     move = rules.parent_move(keep, ctx.bellhaven)
     made = _kept(loc, keep, sc, met, why, move, ctx, scores, cluster)
     row.update(score=sc["total"], account_id=keep["account_id"], account_name=keep["name"], needs_call=not met,
                klass=made[0]["klass"] if made else CONFIDENT, detail=" ".join(why))
     for other in cluster:
         if other is not keep and move != "chow":  # on a CHOW the new account does not exist yet; the next run pairs the extras with it
-            made.append(_extra(loc, other, keep, scores, met, ctx))
+            made.append(_extra(loc, other, keep, scores, met, tie_note, ctx))
     return row, made, [keep["account_id"]] + [a["account_id"] for a in cluster if a is not keep]
 
 
@@ -174,11 +182,10 @@ def _kept(loc, a, sc, met, why, move, ctx, scores, cluster):
                   others=_lookalikes(loc, ctx, scores, skip=[a["account_id"]]))
     if move == "chow":
         body = _new_account(loc, ctx, f"Created from Bellhaven's website ({loc['url']}). Change of ownership: billing history "
-                                      f"stays on account {a['account_id']} ({a['parent_name'] or 'no parent'}).")
+                                      f"stays on account {a['account_id']} ({parent_of(a)}).")
         return [_proposal(ctx, sort=0, klass=CHOW, action="chow_create_link", fields={"create": body},
                           title=f"{a['name']}: create a new account under Bellhaven and link the old one to it",
-                          reasons=why + [f"The account sits under {a['parent_name'] or 'no parent'}, and the website lists the facility as Bellhaven's.",
-                                         common["billing"]["text"],
+                          reasons=why + [_wrong_parent(a), common["billing"]["text"],
                                          "The old account is left exactly as it is. It only gets the link to the new account."],
                           **common)]
     changes = {"parent_id": ctx.bellhaven} if move == "reparent" else {}
@@ -187,10 +194,10 @@ def _kept(loc, a, sc, met, why, move, ctx, scores, cluster):
         return []
     reasons = list(why)
     if move == "reparent":
-        reasons += [f"The account sits under {a['parent_name'] or 'no parent'}, and the website lists the facility as Bellhaven's.", common["billing"]["text"]]
+        reasons += [_wrong_parent(a), common["billing"]["text"]]
     if "name" in changes:
         reasons.append(f"The website calls this facility “{loc['name']}”. The CRM says “{a['name']}”.")
-    if "billing_zip" in changes:
+    if "billing_zip" in changes and "zip differs" not in why[0]:
         reasons.append(f"The zip differs: {a['billing_zip']} in the CRM, {loc['zip']} on the website.")
     if "care_type" in changes:
         reasons.append(f"The CRM care type ({a['care_type'] or 'empty'}) is none of the website's offerings ({', '.join(loc['care_offerings'])}).")
@@ -224,18 +231,24 @@ def _po_box(loc, a, changes, reasons, ctx, common):
     return made
 
 
-def _extra(loc, other, keep, scores, met, ctx):
+def _extra(loc, other, keep, scores, met, tie_note, ctx):
     """Another account at the same address as the one that is kept."""
     sc, kept_sc = scores[other["account_id"]], scores[keep["account_id"]]
     kept_name = loc["name"] if "name" in ctx.cfg["sync"]["fields"] else keep["name"]
+    kept_label = keep["name"] if clean_text(keep["name"]) == clean_text(kept_name) else f"{keep['name']} (to be renamed {kept_name})"
+    who = other["name"]
+    if clean_text(other["name"]) == clean_text(keep["name"]):  # two copies with one name: tell them apart by id
+        who, kept_label = f"{other['name']} ({other['account_id']})", f"the copy that is kept ({keep['account_id']})"
     common = dict(grp=loc["slug"], loc=loc, account=other, sc=sc, billing=_billing(other, "none"),
                   rule="The account that is kept meets the rule." if met else "The account that is kept does not meet the rule on its own, so this comes to you with it.",
                   others=[_other_row(keep, kept_sc, "the account that is kept")])
     why = [f"Same address as {keep['name']}, which scores {kept_sc['total']} against the website. This account scores {sc['total']}.",
            "The highest score is kept. The others are marked as duplicates and set Inactive."]
+    if tie_note:
+        why = [tie_note, "The other accounts at the address are marked as duplicates of it and set Inactive."]
     if rules.is_protected(other):  # billing needs it preserved: never a duplicate; a person decides
         return _proposal(ctx, sort=10, klass=CHOW, action="update", met=False, fields={"chow_current_account": keep["account_id"]},
-                         title=f"{other['name']}: link to {kept_name} as the current owner's account",
+                         title=f"{who}: link to {kept_label} as the current owner's account",
                          reasons=why[:1] + [common["billing"]["text"], "So it is not marked as a duplicate. The suggested fix only links it to the account that is kept."],
                          **common)
     fields = {"duplicate_of_account": keep["account_id"], "status": "Inactive"}
@@ -246,7 +259,7 @@ def _extra(loc, other, keep, scores, met, ctx):
                                                  f"Contact still on this record: {names}.")
         why.append(f"It still holds a contact ({names}). Contacts are not moved, so the note names them and the account that was kept.")
     return _proposal(ctx, sort=10, klass=DUPLICATE, action="update", met=met, fields=fields,
-                     title=f"{other['name']}: mark as a duplicate of {kept_name}, set Inactive",
+                     title=f"{who}: mark as a duplicate of {kept_label}, set Inactive",
                      reasons=why + ["No revenue history with money owed, so billing has nothing to preserve on it."], **common)
 
 
@@ -258,7 +271,8 @@ def _create(loc, ctx, scores):
                      others=_lookalikes(loc, ctx, scores, skip=[]),
                      reasons=["On the website, and no CRM account sits at this address.",
                               "No account has this name in this city either, so this is not an existing facility with a bad address.",
-                              "The look-alikes below were checked and are different facilities."])
+                              "The closest look-alikes are listed below with their scores." if _lookalikes(loc, ctx, scores, skip=[])
+                              else "No account shares a street, zip, name, administrator or phone with it."])
 
 
 def _off_website(ctx, claimed, locations):
@@ -278,13 +292,13 @@ def _off_website(ctx, claimed, locations):
             b = buyers[0]
             made.append(_proposal(ctx, klass=CHOW, met=True, fields={"chow_current_account": b["account_id"]},
                                   title=f"{a['name']}: link to {b['name']} as the current owner's account",
-                                  reasons=[gone, f"Another operator's account sits at the same address: {b['name']}, under {b['parent_name'] or 'no parent'}. That reads as a sale.",
+                                  reasons=[gone, f"Another operator's account sits at the same address: {b['name']}, under {parent_of(b)}. That reads as a sale.",
                                            common["billing"]["text"],
                                            "So this account is left exactly as it is and only gets the link. Nothing is created, because the buyer's account already exists."],
                                   **common))
             continue
         if buyers:  # sold, but no billing history (or several candidates): a person decides
-            names = "; ".join(f"{b['name']} under {b['parent_name'] or 'no parent'} ({b['account_id']})" for b in buyers)
+            names = "; ".join(f"{b['name']} under {parent_of(b)} ({b['account_id']})" for b in buyers)
             text = f"Not on Bellhaven's website as of this date. Another account sits at this address: {names}. Likely sold. Verify ownership before outreach."
             reasons, met = [gone, f"Another account sits at the same address: {names}.", "No billing history forces a rule here, so this one is your call."], False
         else:
@@ -294,6 +308,11 @@ def _off_website(ctx, claimed, locations):
         made.append(_proposal(ctx, klass=GONE, met=met, fields={"status": "Needs Review", "note": ctx.note(a["note"], text)},
                               title=f"{a['name']}: set Needs Review with a note", reasons=reasons, **common))
     return made
+
+
+def _wrong_parent(a):
+    where = f"sits under {parent_of(a)}" if a.get("parent_id") else "has no parent"
+    return f"The account {where}, and the website lists the facility as Bellhaven's."
 
 
 def _fixes(loc, a, ctx):

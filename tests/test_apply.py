@@ -136,3 +136,22 @@ def test_real_client_is_read_only_unless_built_live():
         client.update_account("A1", {"name": "x"})
     with pytest.raises(WritesDisabled):
         client.create_account({"name": "x"})
+
+
+def test_a_new_account_that_does_not_read_back_right_is_never_waved_through(world):
+    config, crm, store, find = world
+    pid = next(p["id"] for p in store.list_proposals() if p["grp"] == "charlie")
+    crm.drop = {"care_type"}  # the create works but one field does not stick
+    assert not apply.approve(store, crm, config, pid)["ok"]
+    assert not apply.approve(store, crm, config, pid)["ok"]  # a retry checks the same account again...
+    assert [w[0] for w in crm.writes] == ["POST"]            # ...and never creates a second one
+    assert store.get_proposal(pid)["status"] == "pending"
+
+
+def test_create_response_without_an_id_still_finds_the_new_account(world):
+    config, crm, store, find = world
+    real_create = crm.create_account
+    crm.create_account = lambda fields: {"ok": True} if real_create(fields) else None  # an API that does not echo the account
+    pid = next(p["id"] for p in store.list_proposals() if p["grp"] == "charlie")
+    assert apply.approve(store, crm, config, pid)["ok"]
+    assert crm.get_account(store.get_proposal(pid)["created_account_id"])["name"] == "Charlie Manor"
