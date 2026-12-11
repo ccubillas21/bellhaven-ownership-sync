@@ -224,17 +224,17 @@ def _po_box(loc, a, changes, reasons, ctx, common):
                                                   f"{loc['state']} {loc['zip']}. Billing address ({a['billing_street']}) kept on purpose.")
     made = []
     if keep_fields:
-        made.append(_proposal(ctx, sort=0, klass=FIX, action="update", fields=keep_fields, alt_group=group,
+        made.append(_proposal(ctx, sort=1, klass=FIX, action="update", fields=keep_fields, alt_group=group,
                               title=f"{a['name']}: keep the PO Box, add the building's address to the note",
                               suggestion="Suggested. The CRM's only address is the billing address, and a PO Box is a normal billing address.",
                               reasons=reasons + [f"The CRM street is “{a['billing_street']}”. The website shows the building at “{loc['street']}”."],
                               **common))
-    made.append(_proposal(ctx, sort=1, klass=FIX, action="update", fields=changes, alt_group=group, key=("billing_street",),
+    made.append(_proposal(ctx, sort=0, klass=FIX, action="update", fields=changes, alt_group=group, key=("billing_street",),
                           title=f"{a['name']}: replace the PO Box with the website's street address",
-                          suggestion="The alternative. It overwrites the billing address with the building's address.",
+                          suggestion="Not the suggested choice. It overwrites the billing address with the building's address. The suggested choice is the next card.",
                           reasons=reasons + [f"The CRM street is “{a['billing_street']}”. The website shows the building at “{loc['street']}”."],
                           **common))
-    return made
+    return sorted(made, key=lambda p: p["sort"])  # the replacement first, so it is decided before the suggested choice
 
 
 def _extra(loc, other, keep, scores, met, tie_note, ctx):

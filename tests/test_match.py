@@ -98,7 +98,7 @@ def test_revenue_but_nothing_owed_is_reparented_directly():
 
 def test_po_box_offers_two_choices_and_suggests_keeping_it():
     _, proposals = run()
-    keep, replace = for_group(proposals, "hotel")
+    replace, keep = for_group(proposals, "hotel")  # the replacement is shown first, the suggested choice second
     assert keep["alt_group"] == replace["alt_group"] and keep["alt_group"]
     assert set(keep["fields"]) == {"note"} and "800 Spruce Ct" in keep["fields"]["note"] and "PO Box 9" in keep["fields"]["note"]
     assert replace["fields"] == {"billing_street": "800 Spruce Ct"}

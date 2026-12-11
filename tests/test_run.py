@@ -89,7 +89,7 @@ def test_rejected_po_box_replacement_stays_rejected_after_the_other_fix_lands(tm
     config, crm, store, site = setup(tmp_path)
     crm.accounts["H1"]["care_type"] = "Assisted Living"  # the PO Box account also needs a care-type fix
     run_pipeline(store, crm, site, config)
-    keep, replace = [p for p in store.list_proposals("pending") if p["account_id"] == "H1"]
+    replace, keep = [p for p in store.list_proposals("pending") if p["account_id"] == "H1"]
     assert set(replace["fields"]) == {"care_type", "billing_street"}
     apply.reject(store, replace["id"], "the PO Box is the billing address")
     assert apply.approve(store, crm, config, keep["id"])["ok"]

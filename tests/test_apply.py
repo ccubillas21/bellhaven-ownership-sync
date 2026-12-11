@@ -100,7 +100,7 @@ def test_a_retry_after_a_half_finished_chow_never_creates_twice(world):
 
 def test_po_box_choices_exclude_each_other(world):
     config, crm, store, find = world
-    keep, replace = find("H1", n=0), find("H1", n=1)
+    replace, keep = find("H1", n=0), find("H1", n=1)
     assert apply.reject(store, replace, "the PO Box is the billing address")["ok"]
     assert apply.approve(store, crm, config, keep)["ok"]
     account = crm.get_account("H1")
@@ -110,7 +110,7 @@ def test_po_box_choices_exclude_each_other(world):
 
 def test_approving_one_choice_supersedes_the_other(world):
     config, crm, store, find = world
-    keep, replace = find("H1", n=0), find("H1", n=1)
+    replace, keep = find("H1", n=0), find("H1", n=1)
     assert apply.approve(store, crm, config, replace)["ok"]
     assert store.get_proposal(keep)["status"] == "superseded" and crm.get_account("H1")["billing_street"] == "800 Spruce Ct"
 
