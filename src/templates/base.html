@@ -8,7 +8,9 @@
 :root { --ink:#1b2430; --muted:#566271; --rule:#d5dae1; --page:#f3f4f6; --card:#fff; --accent:#1f4e79;
         --ok:#1d5c3a; --ok-bg:#e4f0e8; --call:#8a5a00; --call-bg:#fff3d1; --stop:#9a2a1c; --stop-bg:#fbe9e5; --bad:#9a2a1c; --bad-bg:#fbe9e5; }
 * { box-sizing:border-box; }
-body { margin:0; background:var(--page); color:var(--ink); font:15px/1.5 "Segoe UI Variable Text","Segoe UI",system-ui,-apple-system,Roboto,sans-serif;
+/* The page grows with the window, so it stays readable on a wide monitor and in a screen recording without zooming. */
+html { font-size:clamp(16px, 1.02vw, 27px); }
+body { margin:0; background:var(--page); color:var(--ink); font:.94rem/1.5 "Segoe UI Variable Text","Segoe UI",system-ui,-apple-system,Roboto,sans-serif;
        font-variant-numeric:tabular-nums; }
 .banner { padding:.55rem 1.5rem; font-weight:600; }
 .banner.rehearsal { background:#e6eef5; color:#244a6b; }
@@ -16,7 +18,7 @@ body { margin:0; background:var(--page); color:var(--ink); font:15px/1.5 "Segoe 
 nav { background:var(--card); border-bottom:1px solid var(--rule); padding:.55rem 1.5rem; display:flex; gap:1.5rem; }
 nav a { color:var(--muted); text-decoration:none; }
 nav a:hover { color:var(--accent); }
-main { max-width:1180px; margin:0 auto; padding:1.25rem 1.5rem 4rem; }
+main { max-width:74rem; margin:0 auto; padding:1.25rem 1.5rem 4rem; }
 h1 { font-size:1.45rem; margin:.2rem 0 .3rem; font-weight:600; }
 h2 { font-size:1.2rem; margin:2.2rem 0 .1rem; font-weight:600; }
 h3 { font-size:.9rem; font-weight:600; color:var(--muted); margin:1rem 0 .3rem; }
@@ -92,7 +94,7 @@ pre { background:#f1f3f5; padding:.7rem; border-radius:4px; overflow:auto; font-
 .seg.hit { background:var(--ok); color:#fff; }
 .seg.miss { background:repeating-linear-gradient(135deg,#fff 0 6px,#eceff2 6px 12px); color:var(--muted); border:1.5px dashed #8d97a3; }
 .strip .cap { font-size:.8rem; color:var(--muted); border-top:1.5px solid #8d97a3; margin-top:4px; padding-top:1px; }
-.strip .plus { line-height:42px; font-weight:600; color:var(--muted); }
+.strip .plus { line-height:2.6rem; font-weight:600; color:var(--muted); }
 .why { margin:.3rem 0 0; padding-left:1.1rem; font-size:.92rem; }
 .why li { margin:.15rem 0; }
 .values td, .values th { font-size:.9rem; padding:.22rem .6rem .22rem 0; }
