@@ -41,6 +41,12 @@ cp .env.example .env                     # then add your CRM token
 
 Open the app at `http://127.0.0.1:5057`. Rehearsal is the default, so nothing reaches the real CRM unless the app is started with `--live`.
 
+## Decisions and checks
+
+- `docs/SPEC.md`: the spec the build followed.
+- `docs/DECISIONS.md`: every decision, with the reason and what was not chosen.
+- `docs/QA.md`: what was checked, and every mistake the AI made with how it was caught.
+
 ## Change a rule
 
 Every rule, weight and mapping is in `config.toml`: the score weights, which signals count as the second signal, which website fields are proposed as fixes, the care-type wording, street abbreviations, and the answer to a tie. Change a line and run `src/run.py --print` to see the proposals change.
