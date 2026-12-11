@@ -20,7 +20,7 @@ SIGNAL_LABEL = {"street": "Street", "zip": "Zip", "name": "Name", "administrator
 FIELD_LABEL = {"name": "Name", "parent_id": "Parent", "billing_street": "Street", "billing_city": "City",
                "billing_state": "State", "billing_zip": "Zip", "care_type": "Care type", "phone": "Phone",
                "status": "Status", "note": "Note", "duplicate_of_account": "Duplicate of",
-               "chow_current_account": "Current owner's account (CHOW)"}
+               "chow_current_account": "Linked to the current owner's account"}
 # The classes, in the brief's words.
 CONFIDENT, FIX, NEW = "Confident match", "Match that needs a fix", "No CRM account yet"
 GONE, DUPLICATE, CHOW, TIE = "No longer on the website", "Duplicate", "Change of ownership", "Tie: pick the account to keep"
@@ -150,8 +150,8 @@ def _location(loc, ctx):
                            detail=f"{len(tied)} accounts at this address tie on {best} points. Add the one to keep "
                                   f"under [survivor_overrides] in config.toml, then run again.")
                 return row, [], [a["account_id"] for a in cluster]
-            tie_note = (f"{len(tied)} accounts at this address tie on {best} points. {keep['name']} is kept because "
-                        f"config.toml [survivor_overrides] says so.")
+            tie_note = (f"{len(tied)} accounts at this address tie on {best} points, so the data cannot pick one. "
+                        f"{keep['name']} is kept because that is the choice a person saved for this tie.")
     else:  # nobody at that address: is there a possible match by name and city?
         same = [a for a in ctx.facilities if rules.same_name_and_city(a, loc["name"], loc["city"], loc["state"])]
         if not same:

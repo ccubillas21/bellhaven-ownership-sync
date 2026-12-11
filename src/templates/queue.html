@@ -1,30 +1,40 @@
 {% extends "base.html" %}
-{% from "card.html" import card %}
+{% from "card.html" import card, choice %}
 {% block body %}
-<div class="head">
-  <div>
-    <h1>Review queue</h1>
-    {% if run %}
-      <div class="muted">Last run {{ run.finished_at|when }}: {{ run.message }}</div>
-    {% else %}
-      <div class="muted">The pipeline has not run yet.</div>
-    {% endif %}
-    <div class="muted">{% for s, n in counts|dictsort %}{{ n }} {{ s|replace("_", " ") }}{{ " · " if not loop.last }}{% else %}No proposals yet.{% endfor %}</div>
-  </div>
-  <form method="post" action="/run"><button class="primary" type="submit">Run the pipeline again</button></form>
+<h1>Review queue</h1>
+{% if run %}
+  <div class="muted">Last run {{ run.finished_at|when }}. {{ run.message }}</div>
+{% else %}
+  <div class="muted">The pipeline has not run yet.</div>
+{% endif %}
+{% if bad_write %}<div class="msg bad strong" style="margin-top:.6rem">The last write did not verify. Stop and look at the audit log before approving anything else.</div>{% endif %}
+{% if run and run.status == "stopped" %}<div class="msg bad strong" style="margin-top:.6rem">The last run stopped. {{ run.message }}</div>{% endif %}
+
+<div class="status">
+  <span class="done">{{ decided }} of {{ total }} decided</span>
+  <span class="meter" aria-hidden="true"><span style="width:{{ (100 * decided / total)|round|int if total else 0 }}%"></span></span>
+  {% for key, title, blurb, groups in sections if groups %}<a class="{{ key }}" href="#s-{{ key }}">{{ title.split(":")[0] }} ({{ waiting[key] }})</a>{% endfor %}
+  <form method="post" action="/run"><button type="submit">Run the pipeline again</button></form>
 </div>
-{% if bad_write %}<div class="msg bad strong">The last write did not verify. Stop and look at the audit log before approving anything else.</div>{% endif %}
-{% if run and run.status == "stopped" %}<div class="msg bad strong">The last run stopped. {{ run.message }}</div>{% endif %}
-{% for title, groups in sections if groups %}
-  <h2>{{ title }}</h2>
-  {% for grp, cards in groups %}
-    {% set loc = cards[0].evidence.location %}
-    {% set acct = cards[0].evidence.account %}
+<p class="legend muted small">How to read a card: the rule decides. Two records are the same facility only when the full address matches exactly
+(street and zip) and at least one more thing does (name, administrator or phone). The points only rank accounts that share an address.
+They are not a probability.</p>
+
+{% for key, title, blurb, groups in sections if groups %}
+  <h2 id="s-{{ key }}">{{ title }} ({{ waiting[key] }})</h2>
+  <div class="muted small">{{ blurb }}</div>
+  {% for grp, bundles in groups %}
+    {% set first = bundles[0][0] %}
+    {% set loc = first.evidence.location %}
+    {% set acct = first.evidence.account %}
     <div id="{{ grp|anchor }}" class="group-title">
-      {% if loc %}{{ loc.name }}, {{ loc.city }}, {{ loc.state }}{% elif acct %}{{ acct.name }}{% else %}{{ grp }}{% endif %}
+      {% if loc %}{{ loc.name }} <span>on the website at {{ loc.street }}, {{ loc.city }}, {{ loc.state }} {{ loc.zip }}</span>
+      {% elif acct %}{{ acct.name }} <span>in the CRM, not on the website</span>{% else %}{{ grp }}{% endif %}
     </div>
-    {% for p in cards %}{{ card(p) }}{% endfor %}
+    {% for cards in bundles %}
+      {% if cards|length > 1 %}{{ choice(cards, key) }}{% else %}{{ card(cards[0], key) }}{% endif %}
+    {% endfor %}
   {% endfor %}
 {% endfor %}
-{% if not (sections|map(attribute=1)|select|list) %}<p class="muted">Nothing is waiting for review.</p>{% endif %}
+{% if not (sections|map(attribute=3)|select|list) %}<p class="muted" style="margin-top:1.5rem">Nothing is waiting for review.</p>{% endif %}
 {% endblock %}

@@ -1,86 +1,171 @@
-{% macro card(p) %}
-{% set e = p.evidence %}
-<div class="card" id="p-{{ p.id }}">
-  <h4>{{ p.title }}</h4>
-  <div>
-    <span class="chip">{{ p.klass }}</span>
-    <span class="chip {{ 'met' if p.rule_met else 'call' }}">{{ "Rule met" if p.rule_met else "Your call" }}</span>
-    {% if e.score %}<span class="chip">{{ e.score.total }} / 100</span>{% endif %}
-    {% if p.alt_group %}<span class="chip">One of two choices</span>{% endif %}
-    {% if e.billing and e.billing.protected %}<span class="chip money">Revenue {{ e.billing.lifetime_revenue|money }} · owed {{ e.billing.outstanding_ar|money }}</span>{% endif %}
+{# One proposal. The decision is on the left (what happens, the buttons); the evidence is on the right. #}
+
+{% macro strip(v) %}
+{% if v.strip %}
+<div class="strip" role="img" aria-label="Rule: full address plus one more signal. {{ v.strip.total }} of 100 points.">
+  <div class="grp" style="flex:{{ v.strip.address|sum(attribute='max') }} 1 0">
+    <div class="bar">{% for g in v.strip.address %}<div class="seg {{ 'hit' if g.hit else 'miss' }}" style="flex:{{ g.max }} 1 0"><span>{{ "✓" if g.hit else "✗" }} {{ g.label }}</span><span class="pts">{{ "+" ~ g.max if g.hit else "0 of " ~ g.max }}</span></div>{% endfor %}</div>
+    <div class="cap">Full address: both must match</div>
   </div>
-  {% if p.alt_group and e.suggestion %}<p>{{ e.suggestion }}</p>{% endif %}
-
-  <h3>What changes</h3>
-  <table>
-    <tr><th>Field</th><th>From</th><th>To</th></tr>
-    {% for c in e.changes %}<tr><td>{{ c.label }}</td><td class="pre">{{ c["from"] or "—" }}</td><td class="pre">{{ c.to }}</td></tr>{% endfor %}
-  </table>
-
-  <h3>Why</h3>
-  <ul>{% for r in e.reasons %}<li>{{ r }}</li>{% endfor %}</ul>
-
-  {% if e.score %}
-  <h3>Score breakdown</h3>
-  <table>
-    <tr><th>Signal</th><th>Website</th><th>CRM</th><th>Result</th><th>Points</th></tr>
-    {% for r in e.score.rows %}
-    <tr><td>{{ r.signal }}</td><td>{{ r.site or "—" }}</td><td>{{ r.crm or "—" }}</td>
-      <td class="num">{{ "match" if r.match else ("no match" if r.match is false else "—") }}</td>
-      <td class="num">{% if r.points > 0 %}+{{ r.points }}{% elif r.points < 0 %}−{{ -r.points }}{% else %}0 of {{ r.max }}{% endif %}</td></tr>
-    {% endfor %}
-    <tr><th colspan="4">Total</th><th class="num">{{ e.score.total }} / 100</th></tr>
-  </table>
-  {% endif %}
-
-  {% if e.account %}
-  <div class="muted">CRM account {{ e.account.account_id }} · parent: {{ e.account.parent_name or "none" }} · status: {{ e.account.status }} · care type: {{ e.account.care_type or "—" }}{% if e.location %} (website: {{ e.location.care_offerings|join(", ") }}){% endif %} · revenue {{ e.account.lifetime_revenue|money }}, owed {{ e.account.outstanding_ar|money }}</div>
-  {% endif %}
-
-  {% if e.others %}
-  <h3>Other accounts considered</h3>
-  <table>
-    <tr><th>Name</th><th>Parent</th><th>Address</th><th>Score</th><th>Why</th></tr>
-    {% for o in e.others %}<tr><td>{{ o.name }}</td><td>{{ o.parent_name }}</td><td>{{ o.address }}</td><td>{{ o.score if o.score is not none else "—" }}</td><td>{{ o.why }}</td></tr>{% endfor %}
-  </table>
-  {% endif %}
-  {% if e.nearest %}
-  <h3>Closest website locations</h3>
-  <table>
-    <tr><th>Name</th><th>City, state</th><th>Score</th></tr>
-    {% for n in e.nearest %}<tr><td>{{ n.name }}</td><td>{{ n.city }}, {{ n.state }}</td><td>{{ n.score if n.score is not none else "—" }}</td></tr>{% endfor %}
-  </table>
-  {% endif %}
-
-  <details><summary>Full records and the exact API call</summary>
-  {% if e.location and e.account %}
-  {% set l = e.location %}{% set a = e.account %}
-  <table>
-    <tr><th></th><th>Website</th><th>CRM</th></tr>
-    <tr><td>Name</td><td>{{ l.name }}</td><td>{{ a.name }}</td></tr>
-    <tr><td>Address</td><td>{{ l.street }}; {{ l.city }}, {{ l.state }} {{ l.zip }}</td><td>{{ a.billing_street }}; {{ a.billing_city }}, {{ a.billing_state }} {{ a.billing_zip }}</td></tr>
-    <tr><td>Care</td><td>{{ l.care_offerings|join(", ") or "—" }}</td><td>{{ a.care_type or "—" }}</td></tr>
-    <tr><td>Administrator</td><td>{{ l.administrator or "—" }}</td><td>{% for c in a.contacts %}{{ c.name }}{% if c.title %} ({{ c.title }}){% endif %}{{ "; " if not loop.last }}{% else %}—{% endfor %}</td></tr>
-    <tr><td>Phone</td><td>{{ l.phone or "—" }}</td><td>{{ a.phone or "—" }}</td></tr>
-    <tr><td>Parent</td><td></td><td>{{ a.parent_name or "none" }}</td></tr>
-    <tr><td>Status</td><td></td><td>{{ a.status }}</td></tr>
-    <tr><td>Lifetime revenue</td><td></td><td>{{ a.lifetime_revenue|money }}</td></tr>
-    <tr><td>Owed</td><td></td><td>{{ a.outstanding_ar|money }}</td></tr>
-  </table>
-  {% endif %}
-
-  <pre>{{ e.writes|pretty }}</pre></details>
-
-  {% if p.last_error %}<div class="msg problem" style="margin-top:.8rem">{{ p.last_error }}</div>{% endif %}
-  {% if p.status == "stale" %}
-    <div class="msg problem" style="margin-top:.8rem">{{ p.decided_note }}</div>
-  {% else %}
-    <form method="post" class="actions">
-      <input type="text" name="note" placeholder="Note (optional)" aria-label="Note">
-      <button class="primary" type="submit" formaction="/proposals/{{ p.id }}/approve">Approve</button>
-      <button type="submit" formaction="/proposals/{{ p.id }}/reject">Reject</button>
-      {% if p.allow_needs_review %}<button class="quiet" type="submit" formaction="/proposals/{{ p.id }}/needs-review">Set Needs Review instead</button>{% endif %}
-    </form>
+  {% if v.strip.more %}
+  <div class="plus">+</div>
+  <div class="grp" style="flex:{{ v.strip.more|sum(attribute='max') }} 1 0">
+    <div class="bar">{% for g in v.strip.more %}<div class="seg {{ 'hit' if g.hit else 'miss' }}" style="flex:{{ g.max }} 1 0"><span>{{ "✓" if g.hit else "✗" }} {{ g.label }}</span><span class="pts">{{ "+" ~ g.max if g.hit else "0 of " ~ g.max }}</span></div>{% endfor %}</div>
+    <div class="cap">Plus any one of these</div>
+  </div>
   {% endif %}
 </div>
+{% for x in v.strip.extras %}<div class="small muted">{{ x.signal }}: {{ x.crm }}{% if x.points %} ({{ "−" ~ (-x.points) if x.points < 0 else "+" ~ x.points }} points){% endif %}</div>{% endfor %}
+{% endif %}
+{% endmacro %}
+
+{% macro verdict(p, v) %}
+<div class="verdict">
+  <div><span class="st {{ 'met' if p.rule_met else 'call' }}">{{ v.status }}</span> {{ v.why }}</div>
+  {% if v.strip %}<div class="points">{{ v.strip.total }} of 100 points</div>{% endif %}
+</div>
+{% endmacro %}
+
+{% macro values(v, open) %}
+{% if v.strip %}
+<details{{ " open" if open }}><summary>Website and CRM, signal by signal</summary>
+  <table class="values">
+    <tr><th>Signal</th><th>Website</th><th>CRM</th><th></th></tr>
+    {% for g in v.strip.address + v.strip.more %}
+    <tr class="{{ 'yes' if g.hit else 'no' }}"><td>{{ g.name }}</td><td>{{ g.site or "—" }}</td><td>{{ g.crm or "—" }}</td><td class="num">{{ "match" if g.hit else "no match" }}</td></tr>
+    {% endfor %}
+  </table>
+</details>
+{% endif %}
+{% endmacro %}
+
+{% macro reasons(v, open) %}
+{% if v.reasons %}
+<details{{ " open" if open }}><summary>Why</summary><ul class="why">{% for r in v.reasons %}<li>{{ r }}</li>{% endfor %}</ul></details>
+{% endif %}
+{% endmacro %}
+
+{% macro changes(p, v) %}
+{% set e = p.evidence %}
+{% if v.new %}
+  <div class="newacct">
+    <div class="small muted">New account</div>
+    <b>{{ v.new.name }}</b><br>
+    {{ v.new.billing_street }}, {{ v.new.billing_city }}, {{ v.new.billing_state }} {{ v.new.billing_zip }}<br>
+    {{ v.new.care_type or "no care type" }}, {{ v.new.phone or "no phone" }}, status {{ v.new.status }}<br>
+    <span class="muted">Parent:</span> {{ v.to.get("parent_id", "Bellhaven")|plain("parent_id") }}
+    <details><summary>Note written on it</summary><div class="pre small">{{ v.new.note }}</div></details>
+  </div>
+  {% if p.action == "chow_create_link" %}
+  <dl class="changes"><dt>Old account</dt><dd>{{ e.account.name }} ({{ e.account.account_id }}) gets a link to the new account. <span class="to">It stays under {{ (e.account.parent_name or "no parent")|plain }}, untouched.</span></dd></dl>
+  {% endif %}
+{% else %}
+  <dl class="changes">
+    {% for c in e.changes %}
+    <dt>{{ c.label }}</dt>
+    <dd>{% if c.field == "note" %}<span class="to note">{{ c.to }}</span>{% else %}<span class="from">{{ (c["from"] or "empty")|plain(c.field) }}</span> → <span class="to">{{ c.to|plain(c.field) }}</span>{% endif %}</dd>
+    {% endfor %}
+  </dl>
+{% endif %}
+{% endmacro %}
+
+{% macro buttons(p, reject_first=false) %}
+{% if p.last_error %}<div class="msg problem" style="margin-top:.8rem">{{ p.last_error }}</div>{% endif %}
+{% if p.status == "stale" %}
+  <div class="msg problem" style="margin-top:.8rem">{{ p.decided_note }}</div>
+{% else %}
+  <form method="post" class="actions">
+    <input type="text" name="note" placeholder="Reason for your decision (optional, kept in your log)" aria-label="Reason for your decision, optional">
+    {% if reject_first %}
+      <button type="submit" formaction="/proposals/{{ p.id }}/reject">Reject</button>
+      <button class="quiet" type="submit" formaction="/proposals/{{ p.id }}/approve">Approve anyway</button>
+    {% else %}
+      <button class="primary" type="submit" formaction="/proposals/{{ p.id }}/approve">Approve</button>
+      <button type="submit" formaction="/proposals/{{ p.id }}/reject">Reject</button>
+      {% if p.allow_needs_review %}<button class="quiet" type="submit" formaction="/proposals/{{ p.id }}/needs-review" title="Writes status Needs Review and a note on this account instead of the fix">Not sure? Set Needs Review instead</button>{% endif %}
+    {% endif %}
+  </form>
+{% endif %}
+{% endmacro %}
+
+{% macro evidence(p, v, open) %}
+{% set e = p.evidence %}
+{{ values(v, open) }}
+{% if e.others %}
+<details{{ " open" if open or p.action == "create" }}><summary>Other accounts considered ({{ e.others|length }})</summary>
+  <table class="values">
+    <tr><th>Account</th><th>Points</th><th>Why it is listed</th></tr>
+    {% for o in e.others %}<tr><td>{{ o.name }}<div class="small muted">{{ o.parent_name|plain }}, {{ o.address }}</div></td><td class="num">{{ o.score if o.score is not none else "—" }}</td><td>{{ o.why }}</td></tr>{% endfor %}
+  </table>
+</details>
+{% endif %}
+{% if e.nearest %}
+<details><summary>Closest website locations ({{ e.nearest|length }})</summary>
+  <table class="values">{% for n in e.nearest %}<tr><td>{{ n.name }}</td><td>{{ n.city }}, {{ n.state }}</td><td>{{ n.score }} points</td></tr>{% endfor %}</table>
+</details>
+{% endif %}
+<details><summary>Full records and the exact API call</summary>
+  {% if e.account %}{% set a = e.account %}
+  <table class="values">
+    <tr><th>CRM account</th><td>{{ a.name }} ({{ a.account_id }})</td></tr>
+    <tr><th>Parent</th><td>{{ a.parent_name or "none" }}</td></tr>
+    <tr><th>Address</th><td>{{ a.billing_street }}, {{ a.billing_city }}, {{ a.billing_state }} {{ a.billing_zip }}</td></tr>
+    <tr><th>Care type, status</th><td>{{ a.care_type or "—" }}, {{ a.status }}</td></tr>
+    <tr><th>Revenue, owed</th><td>{{ a.lifetime_revenue|money }}, {{ a.outstanding_ar|money }}</td></tr>
+    <tr><th>Contacts</th><td>{% for c in a.contacts %}{{ c.name }} ({{ c.title }}){{ ", " if not loop.last }}{% else %}none{% endfor %}</td></tr>
+    {% if e.location %}<tr><th>Website</th><td>{{ e.location.name }}, {{ e.location.street }}, {{ e.location.city }}, {{ e.location.state }} {{ e.location.zip }}; {{ e.location.care_offerings|join(", ") }}; {{ e.location.administrator }}; {{ e.location.phone }}</td></tr>{% endif %}
+  </table>
+  {% endif %}
+  <pre>{{ e.writes|pretty }}</pre>
+</details>
+{% endmacro %}
+
+{% macro card(p, section) %}
+{% set v = present(p) %}
+<article class="card {{ section }}" id="p-{{ p.id }}">
+  <div class="kind">{{ p.klass }}{% if p.alt_group %}, the other option was already decided{% endif %}</div>
+  <h4>{{ p.title }}</h4>
+  <div class="cols">
+    <div>
+      {% if v.money %}<div class="billing"><b>Revenue {{ v.money.lifetime_revenue|money }}, owed {{ v.money.outstanding_ar|money }}</b>{{ v.money_text or v.money.text }}</div>{% endif %}
+      <p class="effect"><b>If you approve:</b> {{ v.effect }}</p>
+      {{ changes(p, v) }}
+      {{ reasons(v, v.open) }}
+      {{ buttons(p) }}
+    </div>
+    <div>
+      {{ verdict(p, v) }}
+      {{ strip(v) }}
+      {{ evidence(p, v, v.open) }}
+    </div>
+  </div>
+</article>
+{% endmacro %}
+
+{% macro choice(cards, section) %}
+{% set first = cards[0] %}{% set v0 = present(first) %}
+<article class="card {{ section }}" id="p-{{ first.id }}">
+  <div class="kind">{{ first.klass }}</div>
+  <h4>{{ first.evidence.account.name if first.evidence.account else first.title }}: one account, two options. Decide both.</h4>
+  <div class="cols">
+    <div>
+      {{ verdict(first, v0) }}
+      {{ strip(v0) }}
+      {{ reasons(v0, true) }}
+    </div>
+    <div>{{ evidence(first, v0, true) }}</div>
+  </div>
+  <div class="options">
+    {% for p in cards %}{% set v = present(p) %}
+    <section class="option{{ ' suggested' if v.suggested }}" id="p-{{ p.id }}-option">
+      <div class="tag {{ 'yes' if v.suggested else 'no' }}">{{ "Suggested" if v.suggested else "Not suggested" }}</div>
+      {% set what = p.title.partition(": ")[2] or p.title %}<h5>{{ what[:1]|upper }}{{ what[1:] }}</h5>
+      <p class="effect"><b>If you approve:</b> {{ v.effect }}</p>
+      {{ changes(p, v) }}
+      <p class="small muted">{{ p.evidence.suggestion | replace("Suggested. ", "") | replace("Not the suggested choice. ", "") | replace(" The suggested choice is the next card.", "") }}</p>
+      {{ buttons(p, reject_first=not v.suggested) }}
+    </section>
+    {% endfor %}
+  </div>
+</article>
 {% endmacro %}
