@@ -1,0 +1,7 @@
+# Bellhaven ownership sync: the daily run.
+# Every day at 6:00 AM it reads the website and the CRM (GET requests only) and updates the review queue.
+# It never writes to the CRM. A person approves or rejects in the review app (src/app.py --live).
+# Exit code 2 means the run stopped itself (for example the scraper's count did not match the website's own count).
+#
+# Install:  crontab -e   and paste the line below, with the path to this folder.
+0 6 * * * cd /path/to/clipboard && .venv/bin/python src/run.py >> state/run.log 2>&1

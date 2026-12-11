@@ -1,0 +1,6 @@
+requests
+beautifulsoup4
+python-dotenv
+flask
+pytest
+rapidfuzz   # only for tools/explore.py (evidence display); the pipeline uses no fuzzy matching
