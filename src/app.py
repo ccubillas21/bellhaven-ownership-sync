@@ -186,6 +186,21 @@ def create_app(store, crm, cfg, mode, refresh, baseline, site_dir=None):
     def reject(pid):
         return decide(lambda note: apply.reject(store, pid, note), pid)
 
+    @app.post("/proposals/<int:pid>/reject-for/<int:instead>")
+    def reject_for(pid, instead):
+        """Two options for one account are one decision: reject this option and approve the other one."""
+        no, yes = store.get_proposal(pid), store.get_proposal(instead)
+        if not (no and yes and no["alt_group"] and no["alt_group"] == yes["alt_group"]
+                and no["status"] == "pending" and yes["status"] == "pending"):
+            flash("These two options are no longer both waiting. Nothing was written.", "problem")
+            return redirect("/")
+        note = request.form.get("note", "").strip()
+        apply.reject(store, pid, note)
+        result = apply.approve(store, crm, cfg, instead, note)
+        done = f"Rejected: {no['title']}. " + ("Approved instead: " if result["ok"] else "The other option was not written. ")
+        flash(done + (yes["title"] + ". " if result["ok"] else "") + result["message"], "ok" if result["ok"] else "problem")
+        return redirect("/#" + anchor(yes["grp"]))
+
     @app.post("/proposals/<int:pid>/needs-review")
     def needs_review(pid):
         return decide(lambda note: apply.set_needs_review(store, crm, cfg, pid, note), pid)

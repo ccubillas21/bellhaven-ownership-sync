@@ -157,3 +157,21 @@ def test_cards_under_the_billing_rule_get_a_marker_and_their_own_section(env):
     page = client.get("/").get_data(as_text=True)
     assert "Revenue $51,250, owed $3,800" in page
     assert page.index("Billing rule applies") < page.index("Card with billing history") < page.index("Plain rule met card")
+
+
+def test_two_options_for_one_account_are_one_decision(env):
+    client, store, fake = env
+    acct = fake.list_accounts()[0]
+    replace = proposal("replace", acct, "Testville Care: replace the address", grp="pair", sort=0, alt_group="pair", rule_met=False,
+                       fields={"billing_street": "9 New St"})
+    keep = proposal("keep", acct, "Testville Care: keep the address, add a note", grp="pair", sort=1, alt_group="pair", rule_met=False,
+                    fields={"note": "Building at 9 New St."})
+    keep["evidence"]["suggestion"] = "Suggested. The address is the billing address."
+    store.sync_proposals(store.start_run("pair"), [replace, keep])
+    page = client.get("/").get_data(as_text=True)
+    assert "Testville Care: replace the address?" in page and "If you reject (suggested):" in page
+    no, yes = pid(store, "Testville Care: replace the address"), pid(store, "Testville Care: keep the address, add a note")
+    assert client.post(f"/proposals/{no}/reject-for/{yes}", data={"note": "billing address"}).status_code == 302
+    assert store.get_proposal(no)["status"] == "rejected" and store.get_proposal(yes)["status"] == "approved"
+    assert fake.writes == [("PATCH", "ACC1", {"note": "Building at 9 New St."})] and fake.accounts["ACC1"]["billing_street"] == "1 Test Way"
+    assert client.post(f"/proposals/{no}/reject-for/{yes}").status_code == 302 and len(fake.writes) == 1  # a second click does nothing

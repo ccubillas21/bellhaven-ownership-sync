@@ -69,21 +69,16 @@
 {% endif %}
 {% endmacro %}
 
-{% macro buttons(p, reject_first=false) %}
+{% macro buttons(p) %}
 {% if p.last_error %}<div class="msg problem" style="margin-top:.8rem">{{ p.last_error }}</div>{% endif %}
 {% if p.status == "stale" %}
   <div class="msg problem" style="margin-top:.8rem">{{ p.decided_note }}</div>
 {% else %}
   <form method="post" class="actions">
     <input type="text" name="note" placeholder="Reason for your decision (optional, kept in your log)" aria-label="Reason for your decision, optional">
-    {% if reject_first %}
-      <button type="submit" formaction="/proposals/{{ p.id }}/reject">Reject</button>
-      <button class="quiet" type="submit" formaction="/proposals/{{ p.id }}/approve">Approve anyway</button>
-    {% else %}
-      <button class="primary" type="submit" formaction="/proposals/{{ p.id }}/approve">Approve</button>
-      <button type="submit" formaction="/proposals/{{ p.id }}/reject">Reject</button>
-      {% if p.allow_needs_review %}<button class="quiet" type="submit" formaction="/proposals/{{ p.id }}/needs-review" title="Writes status Needs Review and a note on this account instead of the fix">Not sure? Set Needs Review instead</button>{% endif %}
-    {% endif %}
+    <button class="primary" type="submit" formaction="/proposals/{{ p.id }}/approve">Approve</button>
+    <button type="submit" formaction="/proposals/{{ p.id }}/reject">Reject</button>
+    {% if p.allow_needs_review %}<button class="quiet" type="submit" formaction="/proposals/{{ p.id }}/needs-review" title="Writes status Needs Review and a note on this account instead of the fix">Not sure? Set Needs Review instead</button>{% endif %}
   </form>
 {% endif %}
 {% endmacro %}
@@ -142,30 +137,45 @@
 </article>
 {% endmacro %}
 
+{# Two options for one account are ONE decision: a yes/no question where "no" also has a written consequence. #}
 {% macro choice(cards, section) %}
-{% set first = cards[0] %}{% set v0 = present(first) %}
-<article class="card {{ section }}" id="p-{{ first.id }}">
-  <div class="kind">{{ first.klass }}</div>
-  <h4>{{ first.evidence.account.name if first.evidence.account else first.title }}: one account, two options. Decide both.</h4>
+{% set ns = namespace(yes=none, no=none) %}
+{% for p in cards %}{% if present(p).suggested %}{% set ns.yes = p %}{% else %}{% set ns.no = p %}{% endif %}{% endfor %}
+{% if not ns.yes or not ns.no %}
+  {% for p in cards %}{{ card(p, section) }}{% endfor %}
+{% else %}
+{% set p = ns.no %}{% set v = present(p) %}{% set keep = ns.yes %}{% set kv = present(keep) %}
+{% set po_box = p.alt_group.startswith("po-box:") %}
+{% set instead = keep.title.partition(": ")[2] or keep.title %}
+<article class="card {{ section }}" id="p-{{ p.id }}">
+  <div class="kind">{{ p.klass }}</div>
+  <h4>{{ p.title }}?</h4>
   <div class="cols">
     <div>
-      {{ verdict(first, v0) }}
-      {{ strip(v0) }}
-      {{ reasons(v0, true) }}
+      <div class="outcome">
+        <p class="effect"><b>If you approve:</b> {{ v.effect }}</p>
+        {{ changes(p, v) }}
+      </div>
+      <div class="outcome suggested">
+        <p class="effect"><b>If you reject (suggested):</b> {{ instead[:1]|upper }}{{ instead[1:] }}.</p>
+        {{ changes(keep, kv) }}
+        <p class="small muted">{{ keep.evidence.suggestion | replace("Suggested. ", "") }}</p>
+      </div>
+      {{ reasons(v, true) }}
+      {% if p.last_error or keep.last_error %}<div class="msg problem" style="margin-top:.8rem">{{ p.last_error or keep.last_error }}</div>{% endif %}
+      <form method="post" class="actions">
+        <input type="text" name="note" placeholder="Reason for your decision (optional, kept in your log)" aria-label="Reason for your decision, optional">
+        <button class="primary" type="submit" formaction="/proposals/{{ p.id }}/reject-for/{{ keep.id }}">{{ "Reject: keep the PO Box" if po_box else "Reject: do the suggested option" }}</button>
+        <button type="submit" formaction="/proposals/{{ p.id }}/approve">{{ "Approve: replace the PO Box" if po_box else "Approve" }}</button>
+        {% if keep.allow_needs_review %}<button class="quiet" type="submit" formaction="/proposals/{{ keep.id }}/needs-review" title="Writes status Needs Review and a note on this account instead of either option">Not sure? Set Needs Review instead</button>{% endif %}
+      </form>
     </div>
-    <div>{{ evidence(first, v0, true) }}</div>
-  </div>
-  <div class="options">
-    {% for p in cards %}{% set v = present(p) %}
-    <section class="option{{ ' suggested' if v.suggested }}" id="p-{{ p.id }}-option">
-      <div class="tag {{ 'yes' if v.suggested else 'no' }}">{{ "Suggested" if v.suggested else "Not suggested" }}</div>
-      {% set what = p.title.partition(": ")[2] or p.title %}<h5>{{ what[:1]|upper }}{{ what[1:] }}</h5>
-      <p class="effect"><b>If you approve:</b> {{ v.effect }}</p>
-      {{ changes(p, v) }}
-      <p class="small muted">{{ p.evidence.suggestion | replace("Suggested. ", "") | replace("Not the suggested choice. ", "") | replace(" The suggested choice is the next card.", "") }}</p>
-      {{ buttons(p, reject_first=not v.suggested) }}
-    </section>
-    {% endfor %}
+    <div>
+      {{ verdict(p, v) }}
+      {{ strip(v) }}
+      {{ evidence(p, v, true) }}
+    </div>
   </div>
 </article>
+{% endif %}
 {% endmacro %}
