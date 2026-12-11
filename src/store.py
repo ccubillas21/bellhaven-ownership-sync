@@ -116,7 +116,8 @@ class Store:
 
     # --- proposals ---
     def sync_proposals(self, run_id, proposals):
-        """Reconcile a run's proposals with the store in one transaction; return counts."""
+        """Reconcile a run's proposals with the store in one transaction; return counts.
+        Pending or stale proposals this run no longer produces become obsolete."""
         fps = [p["fingerprint"] for p in proposals]
         if len(set(fps)) != len(fps):
             raise ValueError("duplicate fingerprint in proposals")
@@ -143,7 +144,7 @@ class Store:
                                     list(v.values()) + [run_id, now, cur["id"]])
                     counts["reopened" if reopen else "still_pending"] += 1
             marks = ",".join("?" * len(fps))
-            cur = self.db.execute("UPDATE proposals SET status='obsolete', updated_at=? WHERE status='pending'"
+            cur = self.db.execute("UPDATE proposals SET status='obsolete', updated_at=? WHERE status IN ('pending','stale')"
                                   + (f" AND fingerprint NOT IN ({marks})" if fps else ""), [now] + fps)
             counts["obsolete"] = cur.rowcount
         return counts

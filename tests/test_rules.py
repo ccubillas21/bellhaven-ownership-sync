@@ -94,3 +94,10 @@ def test_chow_create_needs_billing_history_and_no_bellhaven_account_there_yet():
                                                                 billing_city="Foxtrot", billing_zip="40006")}}, accts, cfg()) == []  # a retry of the same proposal
     body = new_account(name="Bellhaven of Golf", billing_street="700 Walnut Ln", billing_city="Golf", billing_zip="40007")
     assert guard("chow_create_link", "G1", {"create": body})                         # nothing owed: re-parent instead
+
+
+def test_duplicate_and_link_must_be_about_the_same_building():
+    assert guard("update", "D2", {"duplicate_of_account": "A1", "status": "Inactive"})   # A1 is a live Bellhaven account, elsewhere
+    assert guard("update", "S1", {"chow_current_account": "U2"})                          # a live account of another operator, elsewhere
+    body = new_account(name="Bellhaven of Foxtrot", billing_street="1 Wrong St", billing_city="Foxtrot", billing_zip="40006")
+    assert guard("chow_create_link", "F1", {"create": body})

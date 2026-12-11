@@ -62,12 +62,15 @@ def check_guards(proposal, accounts, cfg):
             problems.append("The old account is already under Bellhaven.")
         if is_handled(old):
             problems.append("The old account is already linked or flagged.")
+        new = fields["create"]
+        if not same_address(old, new.get("billing_street"), new.get("billing_zip"), cfg["street_abbreviations"]):
+            problems.append("The new account is not at the old account's address, so it is not the same facility.")
         return problems + _check_create(fields["create"], accounts, cfg, bellhaven_only=True, skip=proposal.get("created_account_id"))
     return [f"Unknown action: {action}."]
 
 
 def _check_update(now, fields, by_id, cfg):
-    bellhaven = cfg["crm"]["bellhaven_parent_id"]
+    bellhaven, abbreviations = cfg["crm"]["bellhaven_parent_id"], cfg["street_abbreviations"]
     if now is None:
         return ["The account no longer exists in the CRM."]
     problems = []
@@ -99,6 +102,8 @@ def _check_update(now, fields, by_id, cfg):
             problems.append("The account to keep does not exist.")
         elif not (keep["parent_id"] == bellhaven and keep["status"] == "Active" and not is_handled(keep)):
             problems.append(f"The account to keep ({keep['name']}) is not an active account under Bellhaven yet. Approve its own card first.")
+        elif not same_address(keep, now["billing_street"], now["billing_zip"], abbreviations):
+            problems.append(f"The account to keep ({keep['name']}) is not at the same address, so this is not a duplicate of it.")
     if "chow_current_account" in fields:
         target = by_id.get(fields["chow_current_account"])
         if not protected:
@@ -109,6 +114,8 @@ def _check_update(now, fields, by_id, cfg):
             problems.append("The current owner's account does not exist.")
         elif target["status"] != "Active" or is_handled(target) or target["parent_id"] == now["parent_id"]:
             problems.append(f"The current owner's account ({target['name']}) must be active, unflagged and under a different parent.")
+        elif not same_address(target, now["billing_street"], now["billing_zip"], abbreviations):
+            problems.append(f"The current owner's account ({target['name']}) is not at the same address.")
     return problems
 
 

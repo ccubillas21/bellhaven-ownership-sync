@@ -155,3 +155,21 @@ def test_create_response_without_an_id_still_finds_the_new_account(world):
     pid = next(p["id"] for p in store.list_proposals() if p["grp"] == "charlie")
     assert apply.approve(store, crm, config, pid)["ok"]
     assert crm.get_account(store.get_proposal(pid)["created_account_id"])["name"] == "Charlie Manor"
+
+
+def test_a_double_click_on_approve_creates_one_account(world):
+    import threading
+    import time
+    config, crm, store, find = world
+    real_create = crm.create_account
+
+    def slow_create(fields):  # a slow API leaves time for a second click
+        time.sleep(0.2)
+        return real_create(fields)
+    crm.create_account = slow_create
+    pid = next(p["id"] for p in store.list_proposals() if p["grp"] == "charlie")
+    results = []
+    clicks = [threading.Thread(target=lambda: results.append(apply.approve(store, crm, config, pid))) for _ in range(2)]
+    [t.start() for t in clicks]
+    [t.join() for t in clicks]
+    assert [w[0] for w in crm.writes] == ["POST"] and sorted(r["ok"] for r in results) == [False, True]

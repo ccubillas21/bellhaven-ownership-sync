@@ -120,3 +120,12 @@ def test_other_pages_and_run(env):
         assert client.get(path).status_code == 200, path
     assert "Testville Care" in client.get("/locations").get_data(as_text=True)
     assert client.post("/run").status_code == 302
+
+
+def test_a_page_on_another_website_cannot_post_a_decision(env):
+    client, store, fake = env
+    target = f"/proposals/{pid(store, 'Rename Testville')}/approve"
+    assert client.post(target, headers={"Origin": "http://evil.example"}).status_code == 403
+    assert client.post(target, base_url="http://evil.example").status_code == 403  # a foreign name pointed at this machine
+    assert fake.writes == [] and store.get_proposal(pid(store, "Rename Testville"))["status"] == "pending"
+    assert client.post(target, headers={"Origin": "http://localhost"}).status_code == 302 and len(fake.writes) == 1

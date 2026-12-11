@@ -83,3 +83,38 @@ def test_final_check_catches_a_protected_account_that_changed_parent(tmp_path):
     parsed = scrape.parse_site(site)
     results = final_check(parsed["locations"], parsed["stated_count"], crm.list_accounts(), baseline, config)
     assert any(not ok and "Bellhaven of Foxtrot" in text for ok, text in results)
+
+
+def test_rejected_po_box_replacement_stays_rejected_after_the_other_fix_lands(tmp_path):
+    config, crm, store, site = setup(tmp_path)
+    crm.accounts["H1"]["care_type"] = "Assisted Living"  # the PO Box account also needs a care-type fix
+    run_pipeline(store, crm, site, config)
+    keep, replace = [p for p in store.list_proposals("pending") if p["account_id"] == "H1"]
+    assert set(replace["fields"]) == {"care_type", "billing_street"}
+    apply.reject(store, replace["id"], "the PO Box is the billing address")
+    assert apply.approve(store, crm, config, keep["id"])["ok"]
+    assert run_pipeline(store, crm, site, config)["counts"]["new"] == 0
+    assert not [p for p in store.list_proposals("pending") if p["account_id"] == "H1"]
+
+
+def test_a_stale_card_the_next_run_does_not_produce_leaves_the_queue(tmp_path):
+    config, crm, store, site = setup(tmp_path)
+    run_pipeline(store, crm, site, config)
+    rename = next(p for p in store.list_proposals() if p["account_id"] == "I1")
+    crm.accounts["I1"]["name"] = "Bellhaven at India Ridge"  # someone fixed it by hand in the CRM
+    assert apply.approve(store, crm, config, rename["id"]).get("stale")
+    run_pipeline(store, crm, site, config)
+    assert store.get_proposal(rename["id"])["status"] == "obsolete"
+
+
+def test_final_check_allows_a_rename_but_not_inactive_on_an_account_with_billing_history(tmp_path):
+    config, crm, store, site = setup(tmp_path)
+    baseline, parsed = crm.list_accounts(), scrape.parse_site(site)
+    check = lambda: final_check(parsed["locations"], parsed["stated_count"], crm.list_accounts(), baseline, config)[2][0]
+    crm.accounts["S1"]["name"] = "Bellhaven of Sierra Lake"
+    assert check()
+    crm.accounts["S1"]["status"] = "Inactive"
+    assert not check()
+    crm.accounts["S1"]["status"] = "Active"
+    crm.accounts["X1"]["name"] = "Renamed"  # another operator's account with billing history: nothing but the link
+    assert not check()

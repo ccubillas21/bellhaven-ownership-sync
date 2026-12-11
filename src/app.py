@@ -11,7 +11,7 @@ import json
 import secrets
 from datetime import datetime
 
-from flask import Flask, flash, redirect, render_template, request
+from flask import Flask, abort, flash, redirect, render_template, request
 
 import apply
 import config
@@ -30,6 +30,15 @@ def create_app(store, crm, cfg, mode, refresh, baseline, site_dir=None):
     app = Flask(__name__)
     app.secret_key = secrets.token_hex(16)
     state = {"site_dir": site_dir}  # the site folder of the last pipeline run in this process
+
+    @app.before_request
+    def own_pages_only():
+        """A page on another website must not be able to approve a write. A decision has to be posted
+        from this app's own pages, to this machine's own address."""
+        if request.method == "POST":
+            origin = request.headers.get("Origin")
+            if request.host.split(":")[0] not in ("127.0.0.1", "localhost") or (origin and origin != f"http://{request.host}"):
+                abort(403)
 
     @app.template_filter("pretty")
     def pretty(value):

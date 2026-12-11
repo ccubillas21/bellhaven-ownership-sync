@@ -6,11 +6,13 @@ A refusal, a stale proposal or a read-back mismatch stops right there and shows 
 Canary from the terminal (one proposal, with the real CRM):  .venv/bin/python src/apply.py <proposal id> --live
 """
 import sys
+import threading
 from datetime import date
 
 import rules
 
 IGNORED = ("updated_at",)  # the CRM stamps this on every write
+ONE_AT_A_TIME = threading.Lock()  # a double click on Approve must never become two writes
 
 
 class WriteProblem(Exception):
@@ -94,6 +96,11 @@ def _create(store, crm, p, body, known_ids):
 
 
 def approve(store, crm, cfg, pid, note=""):
+    with ONE_AT_A_TIME:  # the second click waits, then finds the proposal already decided
+        return _approve(store, crm, cfg, pid, note)
+
+
+def _approve(store, crm, cfg, pid, note):
     p, accounts, problem = _fresh(store, crm, pid)
     if problem:
         return problem
@@ -131,6 +138,11 @@ def reject(store, pid, note=""):
 
 def set_needs_review(store, crm, cfg, pid, note="", today=None):
     """Instead of the proposed fix, flag the account for someone to investigate: status Needs Review plus a note."""
+    with ONE_AT_A_TIME:
+        return _set_needs_review(store, crm, cfg, pid, note, today)
+
+
+def _set_needs_review(store, crm, cfg, pid, note, today):
     p, accounts, problem = _fresh(store, crm, pid)
     if problem:
         return problem

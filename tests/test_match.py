@@ -191,3 +191,44 @@ def test_one_line_config_change_adds_phone_to_the_fixes():
     _, proposals = run(config=config)
     (p,) = for_group(proposals, "india")
     assert p["fields"] == {"name": "Bellhaven at India Ridge", "phone": "(555) 100-0009"}
+
+
+def test_create_is_flagged_when_an_account_shares_the_street():
+    accts = accounts()
+    next(a for a in accts if a["account_id"] == "I1").update(name="Totally Other Name", billing_zip="49999")  # renamed AND a bad zip
+    rows, proposals = run(accts=accts)
+    (p,) = for_group(proposals, "india")
+    assert p["action"] == "create" and p["rule_met"] is False and rows["india"]["needs_call"]
+    assert any("Careful: Totally Other Name" in r for r in p["evidence"]["reasons"])
+    (clean,) = for_group(proposals, "charlie")
+    assert clean["rule_met"] is True  # a same-name account in another state does not trigger it
+
+
+def test_best_match_that_is_not_active_proposes_nothing_for_the_location():
+    accts = accounts()
+    next(a for a in accts if a["account_id"] == "D1")["status"] = "Inactive"
+    rows, proposals = run(accts=accts)
+    assert rows["delta"]["klass"] == match.NOT_ACTIVE and rows["delta"]["needs_call"] and for_group(proposals, "delta") == []
+    assert not [p for p in proposals if p["account_id"] in ("D1", "D2", "D3")]  # and none of them is called "gone"
+
+
+def test_extra_account_with_billing_history_is_linked_or_flagged_never_a_duplicate():
+    import rules
+    accts = accounts()
+    by_id = {a["account_id"]: a for a in accts}
+    by_id["D2"].update(lifetime_revenue=9000, outstanding_ar=700)   # the old owner's copy
+    by_id["D3"].update(lifetime_revenue=8000, outstanding_ar=600)   # a second Bellhaven copy
+    _, proposals = run(accts=accts)
+    made = {p["account_id"]: p for p in for_group(proposals, "delta")}
+    assert made["D2"]["fields"] == {"chow_current_account": "D1"} and made["D2"]["rule_met"] is False
+    assert made["D3"]["fields"]["status"] == "Needs Review" and "duplicate_of_account" not in made["D3"]["fields"]
+    for p in made.values():  # every card the matcher makes must be approvable
+        assert rules.check_guards(p, accts, cfg(echo="E1")) == []
+
+
+def test_an_inactive_account_at_the_address_is_not_a_buyer():
+    accts = accounts()
+    next(a for a in accts if a["account_id"] == "S2")["status"] = "Inactive"
+    _, proposals = run(accts=accts)
+    (p,) = for_group(proposals, "account:S1")
+    assert p["fields"]["status"] == "Needs Review" and "chow_current_account" not in p["fields"]

@@ -24,6 +24,7 @@ FIELD_LABEL = {"name": "Name", "parent_id": "Parent", "billing_street": "Street"
 # The classes, in the brief's words.
 CONFIDENT, FIX, NEW = "Confident match", "Match that needs a fix", "No CRM account yet"
 GONE, DUPLICATE, CHOW, TIE = "No longer on the website", "Duplicate", "Change of ownership", "Tie: pick the account to keep"
+NOT_ACTIVE = "Matched account is not active"
 
 
 class Stop(Exception):
@@ -154,13 +155,18 @@ def _location(loc, ctx):
     else:  # nobody at that address: is there a possible match by name and city?
         same = [a for a in ctx.facilities if rules.same_name_and_city(a, loc["name"], loc["city"], loc["state"])]
         if not same:
-            row.update(klass=NEW, detail="No account at this address, and none with this name in this city.")
-            return row, [_create(loc, ctx, scores)], []
+            new = _create(loc, ctx, scores)
+            row.update(klass=NEW, needs_call=not new["rule_met"], detail="No account at this address, and none with this name in this city.")
+            return row, [new], []
         if len(same) > 1:
             row.update(klass=TIE, needs_call=True, detail="Several accounts share this name and city, none at the website's address.")
             return row, [], [a["account_id"] for a in same]
         keep = same[0]
     sc = scores[keep["account_id"]]
+    if keep["status"] != "Active":  # reactivating an account is a person's decision, and duplicates need a live account to point at
+        row.update(klass=NOT_ACTIVE, needs_call=True, score=sc["total"], account_id=keep["account_id"], account_name=keep["name"],
+                   detail=f"The best-matching account is {keep['status']}, not Active. Nothing is proposed for this location until a person decides.")
+        return row, [], [keep["account_id"]] + [a["account_id"] for a in cluster if a is not keep]
     met = sc["rule_met"] and not tie_note
     why = [rule_text(sc, loc, keep)] + ([tie_note] if tie_note else [])
     if not cluster:
@@ -223,7 +229,7 @@ def _po_box(loc, a, changes, reasons, ctx, common):
                               suggestion="Suggested. The CRM's only address is the billing address, and a PO Box is a normal billing address.",
                               reasons=reasons + [f"The CRM street is “{a['billing_street']}”. The website shows the building at “{loc['street']}”."],
                               **common))
-    made.append(_proposal(ctx, sort=1, klass=FIX, action="update", fields=changes, alt_group=group,
+    made.append(_proposal(ctx, sort=1, klass=FIX, action="update", fields=changes, alt_group=group, key=("billing_street",),
                           title=f"{a['name']}: replace the PO Box with the website's street address",
                           suggestion="The alternative. It overwrites the billing address with the building's address.",
                           reasons=reasons + [f"The CRM street is “{a['billing_street']}”. The website shows the building at “{loc['street']}”."],
@@ -247,6 +253,14 @@ def _extra(loc, other, keep, scores, met, tie_note, ctx):
     if tie_note:
         why = [tie_note, "The other accounts at the address are marked as duplicates of it and set Inactive."]
     if rules.is_protected(other):  # billing needs it preserved: never a duplicate; a person decides
+        if other["parent_id"] == ctx.bellhaven:  # same owner, so not a change of ownership either: flag it
+            text = (f"Same address as {kept_name} ({keep['account_id']}), the account that is kept. This one has revenue history and "
+                    f"money owed, so it was not marked as a duplicate. Billing has to decide.")
+            return _proposal(ctx, sort=10, klass=DUPLICATE, action="update", met=False,
+                             fields={"status": "Needs Review", "note": ctx.note(other["note"], text)},
+                             title=f"{who}: set Needs Review (a second account for this facility, with billing history)",
+                             reasons=why[:1] + [common["billing"]["text"], "So it is not marked as a duplicate. The suggested fix only flags it."],
+                             **common)
         return _proposal(ctx, sort=10, klass=CHOW, action="update", met=False, fields={"chow_current_account": keep["account_id"]},
                          title=f"{who}: link to {kept_label} as the current owner's account",
                          reasons=why[:1] + [common["billing"]["text"], "So it is not marked as a duplicate. The suggested fix only links it to the account that is kept."],
@@ -265,14 +279,21 @@ def _extra(loc, other, keep, scores, met, tie_note, ctx):
 
 def _create(loc, ctx, scores):
     body = _new_account(loc, ctx, f"Created from Bellhaven's website ({loc['url']}).")
-    return _proposal(ctx, grp=loc["slug"], sort=0, klass=NEW, action="create", fields=body, loc=loc, account=None, sc=None, met=True,
+    # A create is permanent. An account that shares the street or the phone may be this facility under another name
+    # with a bad zip, so the card then goes to the reviewer instead of saying "rule met".
+    close = [a["name"] for a in ctx.facilities if not scores[a["account_id"]]["other_state"]
+             and (scores[a["account_id"]]["hit"]["street"] or scores[a["account_id"]]["hit"]["phone"])]
+    careful = [f"Careful: {', '.join(close)} shares this location's street or phone. Check that it is not the same facility "
+               f"under another name before creating."] if close else []
+    return _proposal(ctx, grp=loc["slug"], sort=0, klass=NEW, action="create", fields=body, loc=loc, account=None, sc=None, met=not close,
                      title=f"{loc['name']}: create a new account under Bellhaven", billing=None,
-                     rule="Rule met for a new account: nothing at this address, and no account with this name in this city.",
+                     rule="Rule met for a new account: nothing at this address, and no account with this name in this city." if not close
+                     else "Rule not met for a new account: an existing account shares this street or phone.",
                      others=_lookalikes(loc, ctx, scores, skip=[]),
                      reasons=["On the website, and no CRM account sits at this address.",
                               "No account has this name in this city either, so this is not an existing facility with a bad address.",
                               "The closest look-alikes are listed below with their scores." if _lookalikes(loc, ctx, scores, skip=[])
-                              else "No account shares a street, zip, name, administrator or phone with it."])
+                              else "No account shares a street, zip, name, administrator or phone with it."] + careful)
 
 
 def _off_website(ctx, claimed, locations):
@@ -284,7 +305,7 @@ def _off_website(ctx, claimed, locations):
         ranked = sorted(((score(loc, a, ctx)["total"], loc) for loc in locations), key=lambda t: -t[0])[:2]
         nearest = [{"name": loc["name"], "city": loc["city"], "state": loc["state"], "score": total} for total, loc in ranked if total > 0]
         here = ctx.at.get(ctx.address(a["billing_street"], a["billing_zip"]), []) if a["billing_street"] else []
-        buyers = [b for b in here if b is not a and b["parent_id"] != ctx.bellhaven]
+        buyers = [b for b in here if b is not a and b["parent_id"] != ctx.bellhaven and b["status"] == "Active"]
         gone = f"Under Bellhaven in the CRM, but not among the {len(locations)} locations on Bellhaven's website."
         common = dict(grp=f"account:{a['account_id']}", sort=0, action="update", loc=None, account=a, sc=None, nearest=nearest,
                       billing=_billing(a, "none"), others=[_other_row(b, None, "at the same address") for b in buyers])
@@ -397,7 +418,7 @@ def _shown(ctx, field, value):
 
 
 def _proposal(ctx, *, grp, sort, klass, action, title, fields, loc, account, sc, met, reasons, billing, others,
-              rule="", alt_group=None, suggestion="", nearest=None):
+              rule="", alt_group=None, suggestion="", nearest=None, key=None):
     api = "/api/v1/accounts"
     new = fields["create"] if action == "chow_create_link" else fields if action == "create" else None
     changes = [{"field": k, "label": ("New account: " if action == "chow_create_link" else "") + FIELD_LABEL[k],
@@ -417,8 +438,8 @@ def _proposal(ctx, *, grp, sort, klass, action, title, fields, loc, account, sc,
                 "changes": changes, "writes": writes, "reasons": [r for r in reasons if r], "suggestion": suggestion}
     # The fingerprint is the proposal plus the evidence it rests on, without the date. Same fingerprint = already decided.
     basis = {"action": action, "klass": klass, "account": account["account_id"] if account else None,
-             "slug": loc["slug"] if loc else None, "to": fields,
-             "from": {k: account.get(k) for k in fields} if account and action == "update" else None,
+             "slug": loc["slug"] if loc else None, "to": {k: fields[k] for k in key} if key else fields,
+             "from": {k: account.get(k) for k in (key or fields)} if account and action == "update" else None,
              "signals": sorted(s for s in SIGNALS if sc["hit"][s]) if sc else None}
     raw = re.sub(r"\[\d{4}-\d{2}-\d{2} ownership sync\]", "[ownership sync]", json.dumps(basis, sort_keys=True))
     return {"fingerprint": hashlib.sha1(raw.encode()).hexdigest()[:16], "grp": grp, "sort": sort, "klass": klass, "action": action,

@@ -30,11 +30,15 @@ def final_check(locations, stated_count, accounts, baseline, cfg, pending=None):
     touched = []
     for old in protected:
         now = by_id.get(old["account_id"], {})
-        moved = sorted(k for k in old if k != "updated_at" and now.get(k) != old[k])
-        if [k for k in moved if k != "chow_current_account"]:
-            touched.append(f"{old['name']}: {', '.join(moved)}")
-    out.append((not touched, f"None of the {len(protected)} accounts with revenue history and money owed changed parent, or anything else "
-                             f"except a CHOW link." + (f" Changed: {'; '.join(touched)}." if touched else "")))
+        moved = sorted(k for k in old if k not in ("updated_at", "parent_name") and now.get(k) != old[k])
+        never = {"parent_id", "duplicate_of_account", "lifetime_revenue", "outstanding_ar"} | ({"status"} if now.get("status") == "Inactive" else set())
+        if old["parent_id"] != bellhaven:  # another operator's account: left exactly as it is, apart from the link
+            never = set(moved) - {"chow_current_account"}
+        if set(moved) & never:
+            touched.append(f"{old['name']}: {', '.join(sorted(set(moved) & never))}")
+    out.append((not touched, f"None of the {len(protected)} accounts with revenue history and money owed changed parent, was set Inactive or "
+                             f"was marked as a duplicate. The ones under other operators changed nothing but the CHOW link."
+                             + (f" Changed: {'; '.join(touched)}." if touched else "")))
 
     bad = [a["name"] for a in accounts if a.get("duplicate_of_account")
            and not (a["status"] == "Inactive" and by_id.get(a["duplicate_of_account"]) in live)]
